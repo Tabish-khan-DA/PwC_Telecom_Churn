@@ -383,35 +383,93 @@ def render_demographics():
         display_chart(contract_chart, height=430, show_legend=True)
 
     # -----------------------------------------------------
-    # OVERALL AGE CATEGORY DISTRIBUTION
+    # OVERALL DEMOGRAPHIC DISTRIBUTION — ALL EIGHT SEGMENTS
     # -----------------------------------------------------
 
-    age_data = summary[
-        summary["segment"].isin(["Senior", "Non-senior"])
-    ][["segment", "total_customers", "population_pct"]].copy()
+    total_retained = male["total_customers"] + female["total_customers"]
 
-    age_data = age_data.rename(
-        columns={"total_customers": "customers"}
-    )
+    demographic_data = __import__("pandas").DataFrame([
+        {
+            "segment": "Male",
+            "customers": male["total_customers"],
+            "population_pct": male["population_pct"],
+        },
+        {
+            "segment": "Female",
+            "customers": female["total_customers"],
+            "population_pct": female["population_pct"],
+        },
+        {
+            "segment": "Senior male",
+            "customers": senior_male["total_customers"],
+            "population_pct": senior_male["population_pct"],
+        },
+        {
+            "segment": "Senior female",
+            "customers": senior_female["total_customers"],
+            "population_pct": senior_female["population_pct"],
+        },
+        {
+            "segment": "Non-senior male",
+            "customers": male["total_customers"] - senior_male["total_customers"],
+            "population_pct": round(
+                100 * (male["total_customers"] - senior_male["total_customers"])
+                / total_retained, 2
+            ) if total_retained else 0,
+        },
+        {
+            "segment": "Non-senior female",
+            "customers": female["total_customers"] - senior_female["total_customers"],
+            "population_pct": round(
+                100 * (female["total_customers"] - senior_female["total_customers"])
+                / total_retained, 2
+            ) if total_retained else 0,
+        },
+        {
+            "segment": "Senior",
+            "customers": senior["total_customers"],
+            "population_pct": senior["population_pct"],
+        },
+        {
+            "segment": "Non-senior",
+            "customers": non_senior["total_customers"],
+            "population_pct": non_senior["population_pct"],
+        },
+    ])
 
-    age_chart = px.bar(
-        age_data,
+    demographic_order = [
+        "Male",
+        "Female",
+        "Senior male",
+        "Senior female",
+        "Non-senior male",
+        "Non-senior female",
+        "Senior",
+        "Non-senior",
+    ]
+
+    demographic_chart = px.bar(
+        demographic_data,
         x="customers",
         y="segment",
         orientation="h",
         color="segment",
         text="customers",
         custom_data=["population_pct"],
-        category_orders={
-            "segment": ["Senior", "Non-senior"],
-        },
+        category_orders={"segment": demographic_order},
         color_discrete_map={
-            "Senior": "#E58B45",
-            "Non-senior": "#6586D8",
+            "Male": "#6586D8",
+            "Female": "#A58AE4",
+            "Senior male": "#E58B45",
+            "Senior female": "#D77A9B",
+            "Non-senior male": "#42A783",
+            "Non-senior female": "#69B7A1",
+            "Senior": "#C47D42",
+            "Non-senior": "#8A9BC7",
         },
     )
 
-    age_chart.update_traces(
+    demographic_chart.update_traces(
         textposition="outside",
         cliponaxis=False,
         texttemplate="%{x:,}",
@@ -423,7 +481,7 @@ def render_demographics():
         ),
     )
 
-    age_chart.update_layout(
+    demographic_chart.update_layout(
         showlegend=False,
         xaxis_title="Retained customers",
         yaxis_title=None,
@@ -435,7 +493,7 @@ def render_demographics():
         ),
         yaxis=dict(
             categoryorder="array",
-            categoryarray=["Non-senior", "Senior"],
+            categoryarray=list(reversed(demographic_order)),
             showgrid=False,
             ticks="",
         ),
@@ -443,10 +501,10 @@ def render_demographics():
 
     with st.container(border=True):
         section_heading(
-            "Customers by Age Category",
-            "Senior and non-senior retained customers. Hover over each bar to see the customer count and percentage of all retained customers.",
+            "Overall Customer Demographics",
+            "Retained customer counts across all eight demographic segments. Hover over each bar to see its percentage of all retained customers.",
         )
-        display_chart(age_chart, height=250, show_legend=False)
+        display_chart(demographic_chart, height=390, show_legend=False)
 
     # -----------------------------------------------------
     # PREPARE OVERALL DISTRIBUTIONS
