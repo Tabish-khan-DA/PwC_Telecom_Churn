@@ -1,110 +1,249 @@
-
 import streamlit as st
 import plotly.express as px
 
-from queries.descriptive import (
-    get_paperless_distribution,
-    get_payment_distribution,
+from queries.contracts import (
+    get_contract_summary,
+    get_contract_demographics,
 )
+from components.charts import section_heading
+from components.kpi_cards import kpi_card
 
-from components.charts import section_heading, display_chart
+
+CONTRACT_ORDER = [
+    "Month-to-month",
+    "One year",
+    "Two year",
+]
+
+CONTRACT_COLORS = {
+    "Month-to-month": "#6586D8",
+    "One year": "#A58AE4",
+    "Two year": "#42A783",
+}
+
+SEGMENT_ORDER = [
+    "Male",
+    "Female",
+    "Senior",
+    "Senior male",
+    "Senior female",
+    "Non-senior",
+]
 
 
-def display_panel_chart(title, caption, fig, height=320):
+def display_panel_chart(title, caption, fig, height=360):
     with st.container(border=True):
         section_heading(title, caption)
-        display_chart(fig, height)
+
+        fig.update_layout(
+            height=height,
+            margin=dict(l=15, r=25, t=15, b=45),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(family="Inter", color="#77788D", size=11),
+            legend=dict(
+                orientation="h",
+                yanchor="bottom",
+                y=1.02,
+                xanchor="left",
+                x=0,
+                title_text="",
+            ),
+        )
+
+        st.plotly_chart(
+            fig,
+            width="stretch",
+            config={"displayModeBar": False},
+        )
 
 
 def render_contracts():
 
     section_heading(
-        "Contracts and Billing",
-        "Explore customer contract preferences, billing choices and payment methods.",
+        "Contract Analysis",
+        "Explore contract distribution and the demographic profile of retained customers.",
     )
 
-    paperless_data = get_paperless_distribution()
-    payment_data = get_payment_distribution()
+    # -----------------------------------------------------
+    # LOAD THE TWO PRE-AGGREGATED DATAFRAMES
+    # -----------------------------------------------------
+
+    contract_summary = get_contract_summary()
+    contract_demographics = get_contract_demographics()
+
+    overall = contract_summary.loc[
+        contract_summary["Contract"] == "All retained"
+    ].iloc[0]
+
+    contract_counts = contract_summary.set_index("Contract")["customers"]
+
+    month_to_month = int(contract_counts.get("Month-to-month", 0))
+    one_year = int(contract_counts.get("One year", 0))
+    two_year = int(contract_counts.get("Two year", 0))
+    median_tenure = float(overall["median_tenure"] or 0)
+
+    # -----------------------------------------------------
+    # KPI CARDS
+    # -----------------------------------------------------
+
+    kpi_columns = st.columns(4)
+
+    kpi_definitions = [
+        (
+            "Month-to-month",
+            f"{month_to_month:,}",
+            "Retained customers",
+            "↻",
+            "#6586D8",
+            "#EAF0FF",
+        ),
+        (
+            "One-year contracts",
+            f"{one_year:,}",
+            "Retained customers",
+            "▣",
+            "#A58AE4",
+            "#F1ECFF",
+        ),
+        (
+            "Two-year contracts",
+            f"{two_year:,}",
+            "Retained customers",
+            "◇",
+            "#42A783",
+            "#E8F6F0",
+        ),
+        (
+            "Median tenure",
+            f"{median_tenure:.0f} months",
+            "All retained customers",
+            "◷",
+            "#E8A06C",
+            "#FFF1E7",
+        ),
+    ]
+
+    for column, definition in zip(kpi_columns, kpi_definitions):
+        with column:
+            kpi_card(*definition)
 
     st.markdown("###")
+
+    # -----------------------------------------------------
+    # CUSTOMER DEMOGRAPHICS BY CONTRACT
+    # -----------------------------------------------------
 
     left, right = st.columns(2)
 
     with left:
-        fig = px.pie(
-            paperless_data,
-            names="PaperlessBilling",
-            values="customers",
-            hole=0.65,
-            color_discrete_sequence=[
-                "#6586D8",
-                "#A58AE4",
-            ],
+        demographics_chart = px.bar(
+            contract_demographics,
+            x="customers",
+            y="segment",
+            color="Contract",
+            orientation="h",
+            barmode="group",
+            text="customers",
+            category_orders={
+                "Contract": CONTRACT_ORDER,
+                "segment": SEGMENT_ORDER,
+            },
+            color_discrete_map=CONTRACT_COLORS,
         )
 
-        fig.update_traces(
-            textposition="inside",
-            textinfo="percent+label",
+        demographics_chart.update_traces(
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate=(
+                "Segment: %{y}<br>"
+                "Contract: %{fullData.name}<br>"
+                "Retained customers: %{x:,}"
+                "<extra></extra>"
+            ),
+        )
+
+        demographics_chart.update_layout(
+            xaxis_title="Retained customers",
+            yaxis_title=None,
+            xaxis=dict(
+                showgrid=True,
+                gridcolor="rgba(120, 125, 145, 0.14)",
+                zeroline=False,
+                tickformat=",d",
+            ),
+            yaxis=dict(showgrid=False, ticks=""),
         )
 
         display_panel_chart(
-            "Paperless Billing",
-            "Customers using paperless and traditional billing.",
-            fig,
+            "Demographics by Contract Type",
+            "Retained customer counts across demographic segments. Senior categories overlap with gender segments.",
+            demographics_chart,
+            height=430,
         )
 
     with right:
-        fig = px.bar(
-            payment_data,
-            x="customers",
-            y="PaymentMethod",
-            orientation="h",
-            color="PaymentMethod",
-            color_discrete_sequence=[
-                "#6586D8",
-                "#A58AE4",
-                "#E8A06C",
-                "#42A783",
-            ],
+        tenure_data = contract_summary[
+            contract_summary["Contract"].isin(CONTRACT_ORDER)
+        ].copy()
+
+        tenure_chart = px.bar(
+            tenure_data,
+            x="Contract",
+            y="median_tenure",
+            color="Contract",
+            text="median_tenure",
+            category_orders={"Contract": CONTRACT_ORDER},
+            color_discrete_map=CONTRACT_COLORS,
         )
 
-        fig.update_layout(
+        tenure_chart.update_traces(
+            texttemplate="%{y:.0f} months",
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate=(
+                "Contract: %{x}<br>"
+                "Median tenure: %{y:.1f} months"
+                "<extra></extra>"
+            ),
+        )
+
+        tenure_chart.update_layout(
             showlegend=False,
-            yaxis={"categoryorder": "total ascending"},
+            xaxis_title=None,
+            yaxis_title="Median tenure (months)",
+            yaxis=dict(
+                showgrid=True,
+                gridcolor="rgba(120, 125, 145, 0.14)",
+                zeroline=False,
+            ),
         )
 
         display_panel_chart(
-            "Payment Methods",
-            "Customer distribution across payment methods.",
-            fig,
-            height=360,
+            "Median Tenure by Contract",
+            "Typical customer tenure among retained customers.",
+            tenure_chart,
+            height=430,
         )
 
-    st.markdown("###")
+    # -----------------------------------------------------
+    # DETAILED DATA TABLES
+    # -----------------------------------------------------
 
-    section_heading(
-        "Billing Summary",
-        "Customer counts and percentages for each billing choice.",
-    )
-
-    total_customers = int(paperless_data["customers"].sum())
-
-    summary = paperless_data.copy()
-
-    summary["percentage"] = (
-        summary["customers"] / total_customers * 100
-    ).round(2)
-
-    st.dataframe(
-        summary,
-        use_container_width=True,
-        hide_index=True,
-    )
-
-    with st.expander("View payment method data"):
+    with st.expander("View contract summary data"):
+        display_summary = contract_summary[
+            contract_summary["Contract"].isin(CONTRACT_ORDER)
+        ].copy()
 
         st.dataframe(
-            payment_data,
-            use_container_width=True,
+            display_summary,
+            width="stretch",
+            hide_index=True,
+        )
+
+    with st.expander("View demographic data by contract"):
+        st.dataframe(
+            contract_demographics,
+            width="stretch",
             hide_index=True,
         )
