@@ -157,3 +157,77 @@ def get_contract_demographics():
             END
     """
     return run_query(sql)
+
+@st.cache_data(show_spinner=False)
+def get_services_by_contract():
+    """Return retained customers subscribed to each service, by contract type."""
+
+    sql = """
+        WITH retained AS (
+            SELECT
+                Contract,
+                PhoneService,
+                MultipleLines,
+                OnlineSecurity,
+                OnlineBackup,
+                DeviceProtection,
+                TechSupport,
+                StreamingTV,
+                StreamingMovies
+            FROM customers
+            WHERE Churn = 'No'
+        ),
+        service_counts AS (
+            SELECT Contract, 'Phone Service' AS Service, COUNT(*) AS customers
+            FROM retained WHERE PhoneService = 'Yes' GROUP BY Contract
+
+            UNION ALL
+            SELECT Contract, 'Multiple Lines', COUNT(*)
+            FROM retained WHERE MultipleLines = 'Yes' GROUP BY Contract
+
+            UNION ALL
+            SELECT Contract, 'Online Security', COUNT(*)
+            FROM retained WHERE OnlineSecurity = 'Yes' GROUP BY Contract
+
+            UNION ALL
+            SELECT Contract, 'Online Backup', COUNT(*)
+            FROM retained WHERE OnlineBackup = 'Yes' GROUP BY Contract
+
+            UNION ALL
+            SELECT Contract, 'Device Protection', COUNT(*)
+            FROM retained WHERE DeviceProtection = 'Yes' GROUP BY Contract
+
+            UNION ALL
+            SELECT Contract, 'Tech Support', COUNT(*)
+            FROM retained WHERE TechSupport = 'Yes' GROUP BY Contract
+
+            UNION ALL
+            SELECT Contract, 'Streaming TV', COUNT(*)
+            FROM retained WHERE StreamingTV = 'Yes' GROUP BY Contract
+
+            UNION ALL
+            SELECT Contract, 'Streaming Movies', COUNT(*)
+            FROM retained WHERE StreamingMovies = 'Yes' GROUP BY Contract
+        )
+        SELECT Service, Contract, customers
+        FROM service_counts
+        ORDER BY
+            CASE Service
+                WHEN 'Phone Service' THEN 1
+                WHEN 'Multiple Lines' THEN 2
+                WHEN 'Online Security' THEN 3
+                WHEN 'Online Backup' THEN 4
+                WHEN 'Device Protection' THEN 5
+                WHEN 'Tech Support' THEN 6
+                WHEN 'Streaming TV' THEN 7
+                WHEN 'Streaming Movies' THEN 8
+            END,
+            CASE Contract
+                WHEN 'Month-to-month' THEN 1
+                WHEN 'One year' THEN 2
+                WHEN 'Two year' THEN 3
+                ELSE 4
+            END
+    """
+
+    return run_query(sql)
