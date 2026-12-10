@@ -24,9 +24,11 @@ CONTRACT_COLORS = {
 SEGMENT_ORDER = [
     "Male",
     "Female",
-    "Senior",
     "Senior male",
     "Senior female",
+    "Non-senior male",
+    "Non-senior female",
+    "Senior",
     "Non-senior",
 ]
 
@@ -145,6 +147,7 @@ def render_contracts():
             orientation="h",
             barmode="group",
             text="customers",
+            custom_data=["population_pct"],
             category_orders={
                 "Contract": CONTRACT_ORDER,
                 "segment": SEGMENT_ORDER,
@@ -158,7 +161,8 @@ def render_contracts():
             hovertemplate=(
                 "Segment: %{y}<br>"
                 "Contract: %{fullData.name}<br>"
-                "Retained customers: %{x:,}"
+                "Retained customers: %{x:,}<br>"
+                "Share of contract customers: %{customdata[0]:.2f}%"
                 "<extra></extra>"
             ),
         )
@@ -177,7 +181,7 @@ def render_contracts():
 
         display_panel_chart(
             "Demographics by Contract Type",
-            "Retained customer counts across demographic segments. Senior categories overlap with gender segments.",
+            "Retained customer counts and share of each contract type across all eight demographic segments.",
             demographics_chart,
             height=430,
         )
