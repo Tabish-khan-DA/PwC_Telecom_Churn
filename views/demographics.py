@@ -552,3 +552,15 @@ def render_demographics():
                     "Customers with and without dependents."
                 )
                 display_chart(dependents_fig)
+
+    # -----------------------------------------------------
+    # DETAILED DEMOGRAPHICS SUMMARY
+    # -----------------------------------------------------
+
+    with st.expander("View demographic distribution data"):
+
+        st.dataframe(
+            summary,
+            use_container_width=True,
+            hide_index=True,
+        )
