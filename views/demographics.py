@@ -383,6 +383,72 @@ def render_demographics():
         display_chart(contract_chart, height=430, show_legend=True)
 
     # -----------------------------------------------------
+    # OVERALL AGE CATEGORY DISTRIBUTION
+    # -----------------------------------------------------
+
+    age_data = summary[
+        summary["segment"].isin(["Senior", "Non-senior"])
+    ][["segment", "total_customers", "population_pct"]].copy()
+
+    age_data = age_data.rename(
+        columns={"total_customers": "customers"}
+    )
+
+    age_chart = px.bar(
+        age_data,
+        x="customers",
+        y="segment",
+        orientation="h",
+        color="segment",
+        text="customers",
+        custom_data=["population_pct"],
+        category_orders={
+            "segment": ["Senior", "Non-senior"],
+        },
+        color_discrete_map={
+            "Senior": "#E58B45",
+            "Non-senior": "#6586D8",
+        },
+    )
+
+    age_chart.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        texttemplate="%{x:,}",
+        hovertemplate=(
+            "%{y}<br>"
+            "Retained customers: %{x:,}<br>"
+            "Share of all retained customers: %{customdata[0]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+
+    age_chart.update_layout(
+        showlegend=False,
+        xaxis_title="Retained customers",
+        yaxis_title=None,
+        xaxis=dict(
+            showgrid=True,
+            gridcolor="rgba(120, 125, 145, 0.14)",
+            zeroline=False,
+            tickformat=",d",
+        ),
+        yaxis=dict(
+            categoryorder="array",
+            categoryarray=["Non-senior", "Senior"],
+            showgrid=False,
+            ticks="",
+        ),
+    )
+
+    with st.container(border=True):
+        section_heading(
+            "Customers by Age Category",
+            "Senior and non-senior retained customers. Hover over each bar to see the customer count and percentage of all retained customers.",
+        )
+        display_chart(age_chart, height=250, show_legend=False)
+
+    # -----------------------------------------------------
     # PREPARE OVERALL DISTRIBUTIONS
     # -----------------------------------------------------
 
