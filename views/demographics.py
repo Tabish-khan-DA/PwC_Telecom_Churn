@@ -1,0 +1,514 @@
+
+import streamlit as st
+import plotly.express as px
+from queries.descriptive import (
+    get_demographics_kpis,
+    get_demographics_distributions,
+    get_demographics_segment_analysis,
+)
+
+
+# ---------------------------------------------------------
+# REUSABLE KPI CARD
+# ---------------------------------------------------------
+
+def kpi_card(label, value, description, icon, accent, background):
+
+    st.markdown(
+        f"""
+        <div class="kpi-card"
+             style="--accent:{accent}; --accent-bg:{background};">
+            <div class="kpi-top">
+                <div class="kpi-icon">{icon}</div>
+                <div class="kpi-label">{label}</div>
+            </div>
+            <div class="kpi-value">{value}</div>
+            <div class="kpi-description">{description}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+# ---------------------------------------------------------
+# SECTION HEADING
+# ---------------------------------------------------------
+
+def section_heading(title, caption):
+
+    st.markdown(
+        f"""
+        <div class="section-title">{title}</div>
+        <div class="section-caption">{caption}</div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+# ---------------------------------------------------------
+# CHART DISPLAY
+# ---------------------------------------------------------
+
+def display_chart(fig, height=280, show_legend=True):
+
+    fig.update_layout(
+        height=height,
+        margin=dict(l=15, r=30, t=15, b=55 if show_legend else 25),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(
+            family="Inter",
+            color="#77788D",
+            size=11,
+        ),
+        showlegend=show_legend,
+        legend=dict(
+            orientation="h",
+            yanchor="top",
+            y=-0.18,
+            xanchor="center",
+            x=0.5,
+            font=dict(size=10),
+            title_text="",
+        ),
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={"displayModeBar": False},
+    )
+
+
+# ---------------------------------------------------------
+# GENDER BAR CHART
+# ---------------------------------------------------------
+
+def gender_chart(data):
+
+    fig = px.bar(
+        data,
+        x="customers",
+        y="gender",
+        orientation="h",
+        color="gender",
+        text="customers",
+        color_discrete_map={
+            "Male": "#6586D8",
+            "Female": "#A58AE4",
+        },
+        category_orders={
+            "gender": ["Male", "Female"],
+        },
+    )
+
+    fig.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        texttemplate="%{x:,}",
+        hovertemplate=(
+            "%{y}<br>Customers: %{x:,}"
+            "<extra></extra>"
+        ),
+    )
+
+    fig.update_layout(
+        showlegend=False,
+        xaxis_title=None,
+        yaxis_title=None,
+        xaxis=dict(
+            showgrid=True,
+            gridcolor="rgba(120, 125, 145, 0.14)",
+            zeroline=False,
+            tickformat=",d",
+        ),
+        yaxis=dict(
+            categoryorder="array",
+            categoryarray=["Female", "Male"],
+            showgrid=False,
+            ticks="",
+        ),
+    )
+
+    return fig
+
+
+# ---------------------------------------------------------
+# PARTNER / DEPENDENTS DONUT CHART
+# ---------------------------------------------------------
+
+def status_chart(data, column):
+
+    fig = px.pie(
+        data,
+        names=column,
+        values="customers",
+        hole=0.62,
+        color=column,
+        color_discrete_map={
+            "Yes": "#6CA98D",
+            "No": "#E59A68",
+        },
+    )
+
+    fig.update_traces(
+        textposition="inside",
+        textinfo="label+percent",
+        hovertemplate=(
+            "%{label}<br>"
+            "Customers: %{value:,}<br>"
+            "Share: %{percent}"
+            "<extra></extra>"
+        ),
+    )
+
+    return fig
+
+
+# ---------------------------------------------------------
+# CHART PANEL
+# ---------------------------------------------------------
+
+def display_panel_chart(title, caption, fig):
+
+    with st.container(border=True):
+
+        section_heading(title, caption)
+
+        display_chart(fig, show_legend=(fig.data[0].type == "pie"))
+
+
+# ---------------------------------------------------------
+# MAIN DEMOGRAPHICS PAGE
+# ---------------------------------------------------------
+
+def render_demographics():
+
+    # -----------------------------------------------------
+    # LOAD DATA
+    # -----------------------------------------------------
+
+    kpis = get_demographics_kpis()
+
+    distributions = get_demographics_distributions()
+
+    gender_data = distributions["gender"]
+    partner_data = distributions["partner"]
+    dependents_data = distributions["dependents"]
+
+    # -----------------------------------------------------
+    # ROW 1 — CUSTOMER KPIs
+    # -----------------------------------------------------
+
+    section_heading(
+        "Customer Profile",
+        "Demographic indicators for retained customers.",
+    )
+
+    kpi_columns = st.columns(5)
+
+    kpi_cards = [
+        (
+            "Male Customers",
+            f"{int(kpis['male_customers']):,}",
+            "Retained male customers",
+            "♂",
+            "#4F78D1",
+            "#EAF0FF",
+        ),
+        (
+            "Female Customers",
+            f"{int(kpis['female_customers']):,}",
+            "Retained female customers",
+            "♀",
+            "#8069C7",
+            "#F0ECFC",
+        ),
+        (
+            "Senior Citizens",
+            f"{int(kpis['senior_customers']):,}",
+            "Retained senior customers",
+            "◷",
+            "#E58B45",
+            "#FFF1E4",
+        ),
+        (
+            "Customers with Partners",
+            f"{int(kpis['customers_with_partners']):,}",
+            "Partner status: Yes",
+            "♡",
+            "#42A783",
+            "#E7F6EF",
+        ),
+        (
+            "Customers with Dependents",
+            f"{int(kpis['customers_with_dependents']):,}",
+            "Dependents status: Yes",
+            "⌂",
+            "#5B9BBF",
+            "#E9F5FA",
+        ),
+    ]
+
+    for column, card in zip(kpi_columns, kpi_cards):
+
+        with column:
+            kpi_card(*card)
+
+    st.markdown("###")
+
+    # -----------------------------------------------------
+    # PREPARE OVERALL DISTRIBUTIONS
+    # -----------------------------------------------------
+
+    overall_gender = (
+        gender_data
+        .groupby("gender", as_index=False)["customers"]
+        .sum()
+    )
+
+    overall_partner = (
+        partner_data
+        .groupby("Partner", as_index=False)["customers"]
+        .sum()
+    )
+
+    overall_dependents = (
+        dependents_data
+        .groupby("Dependents", as_index=False)["customers"]
+        .sum()
+    )
+
+    # -----------------------------------------------------
+    # ROW 2 — ALL RETAINED CUSTOMERS
+    # -----------------------------------------------------
+
+    section_heading(
+        "Overall Customer Demographics",
+        "Gender, partner and dependent distribution across all retained customers.",
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        display_panel_chart(
+            "Gender Distribution",
+            "Male vs female across all retained customers.",
+            gender_chart(overall_gender),
+        )
+
+    with col2:
+        display_panel_chart(
+            "Partner Status",
+            "Customers with and without partners.",
+            status_chart(overall_partner, "Partner"),
+        )
+
+    with col3:
+        display_panel_chart(
+            "Dependent Status",
+            "Customers with and without dependents.",
+            status_chart(overall_dependents, "Dependents"),
+        )
+
+    st.markdown("###")
+
+    # -----------------------------------------------------
+    # ROW 3 — SENIOR CUSTOMERS
+    # -----------------------------------------------------
+
+    section_heading(
+        "Senior Customer Demographics",
+        "Demographic distribution among retained senior customers.",
+    )
+
+    senior_gender = gender_data[
+        gender_data["customer_group"] == "Senior"
+    ][["gender", "customers"]]
+
+    senior_partner = partner_data[
+        partner_data["customer_group"] == "Senior"
+    ][["Partner", "customers"]]
+
+    senior_dependents = dependents_data[
+        dependents_data["customer_group"] == "Senior"
+    ][["Dependents", "customers"]]
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        display_panel_chart(
+            "Senior Customers by Gender",
+            "Senior male vs senior female customers.",
+            gender_chart(senior_gender),
+        )
+
+    with col2:
+        display_panel_chart(
+            "Senior Partner Status",
+            "Partner Yes vs No among senior customers.",
+            status_chart(senior_partner, "Partner"),
+        )
+
+    with col3:
+        display_panel_chart(
+            "Senior Dependent Status",
+            "Dependents Yes vs No among senior customers.",
+            status_chart(senior_dependents, "Dependents"),
+        )
+
+    st.markdown("###")
+
+    # -----------------------------------------------------
+    # ROW 4 — NON-SENIOR CUSTOMERS
+    # -----------------------------------------------------
+
+    section_heading(
+        "Non-senior Customer Demographics",
+        "Demographic distribution among retained non-senior customers.",
+    )
+
+    non_senior_gender = gender_data[
+        gender_data["customer_group"] == "Non-senior"
+    ][["gender", "customers"]]
+
+    non_senior_partner = partner_data[
+        partner_data["customer_group"] == "Non-senior"
+    ][["Partner", "customers"]]
+
+    non_senior_dependents = dependents_data[
+        dependents_data["customer_group"] == "Non-senior"
+    ][["Dependents", "customers"]]
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+        display_panel_chart(
+            "Non-senior Customers by Gender",
+            "Non-senior male vs non-senior female customers.",
+            gender_chart(non_senior_gender),
+        )
+
+    with col2:
+        display_panel_chart(
+            "Non-senior Partner Status",
+            "Partner Yes vs No among non-senior customers.",
+            status_chart(non_senior_partner, "Partner"),
+        )
+
+    with col3:
+        display_panel_chart(
+            "Non-senior Dependent Status",
+            "Dependents Yes vs No among non-senior customers.",
+            status_chart(non_senior_dependents, "Dependents"),
+        )
+    
+    # -----------------------------------------------------
+    # ROW 5 — PARTNER AND DEPENDENTS ANALYSIS
+    # -----------------------------------------------------
+
+    status_colors = {
+        "Yes": "#6CA98D",
+        "No": "#E59A68",
+    }
+    st.markdown("### Partner and Dependents Analysis")
+
+    st.caption(
+        "Analyse partner and dependent status across selected "
+        "customer groups."
+    )
+
+    selected_groups = st.multiselect(
+        "Select Customer Groups",
+        options=[
+            "Male",
+            "Female",
+            "Senior Male",
+            "Senior Female",
+        ],
+        default=[],
+        key="demographics_segment_selector",
+    )
+
+    if not selected_groups:
+        st.info("Select at least one customer group.")
+    else:
+
+        segment_data = get_demographics_segment_analysis(
+            selected_groups
+        )
+
+        # Total selected customers
+
+        st.metric(
+            label="Total Selected Customers",
+            value=f"{int(segment_data['total_customers']):,}",
+        )
+
+        col1, col2 = st.columns(2)
+
+        # Partner status
+
+        with col1:
+
+            partner_fig = px.pie(
+                names=["Yes", "No"],
+                values=[
+                    segment_data["partner_yes"],
+                    segment_data["partner_no"],
+                ],
+                hole=0.62,
+                color=["Yes", "No"],
+                color_discrete_map=status_colors,
+            )
+
+            partner_fig.update_traces(
+                textposition="inside",
+                textinfo="label+value+percent",
+                hovertemplate=(
+                    "%{label}<br>"
+                    "Customers: %{value:,}<br>"
+                    "Share: %{percent}"
+                    "<extra></extra>"
+                ),
+            )
+
+            with st.container(border=True):
+                st.markdown("**Partner Status**")
+                st.caption(
+                    "Customers with and without a partner."
+                )
+                display_chart(partner_fig)
+
+        # Dependents status
+
+        with col2:
+
+            dependents_fig = px.pie(
+                names=["Yes", "No"],
+                values=[
+                    segment_data["dependents_yes"],
+                    segment_data["dependents_no"],
+                ],
+                hole=0.62,
+                color=["Yes", "No"],
+                color_discrete_map=status_colors,
+            )
+
+            dependents_fig.update_traces(
+                textposition="inside",
+                textinfo="label+value+percent",
+                hovertemplate=(
+                    "%{label}<br>"
+                    "Customers: %{value:,}<br>"
+                    "Share: %{percent}"
+                    "<extra></extra>"
+                ),
+            )
+
+            with st.container(border=True):
+                st.markdown("**Dependents Status**")
+                st.caption(
+                    "Customers with and without dependents."
+                )
+                display_chart(dependents_fig)
