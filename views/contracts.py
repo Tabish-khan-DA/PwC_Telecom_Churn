@@ -4,6 +4,7 @@ import plotly.express as px
 from queries.contracts import (
     get_contract_summary,
     get_contract_demographics,
+    get_services_by_contract,
 )
 from components.charts import section_heading
 from components.kpi_cards import kpi_card
@@ -129,6 +130,66 @@ def render_contracts():
     for column, definition in zip(kpi_columns, kpi_definitions):
         with column:
             kpi_card(*definition)
+
+    st.markdown("###")
+
+    # -----------------------------------------------------
+    # SERVICE SUBSCRIPTIONS BY CONTRACT TYPE
+    # -----------------------------------------------------
+
+    service_contract_data = get_services_by_contract()
+
+    services_chart = px.bar(
+        service_contract_data,
+        x="customers",
+        y="Service",
+        color="Contract",
+        orientation="h",
+        barmode="stack",
+        custom_data=["Contract"],
+        category_orders={
+            "Contract": CONTRACT_ORDER,
+            "Service": [
+                "Phone Service",
+                "Multiple Lines",
+                "Online Security",
+                "Online Backup",
+                "Device Protection",
+                "Tech Support",
+                "Streaming TV",
+                "Streaming Movies",
+            ],
+        },
+        color_discrete_map=CONTRACT_COLORS,
+    )
+
+    services_chart.update_traces(
+        hovertemplate=(
+            "Service: %{y}<br>"
+            "Contract: %{fullData.name}<br>"
+            "Subscribed customers: %{x:,}"
+            "<extra></extra>"
+        ),
+    )
+
+    services_chart.update_layout(
+        xaxis_title="Retained customers subscribed",
+        yaxis_title=None,
+        xaxis=dict(
+            showgrid=True,
+            gridcolor="rgba(120, 125, 145, 0.14)",
+            zeroline=False,
+            tickformat=",d",
+        ),
+        yaxis=dict(showgrid=False, ticks=""),
+    )
+
+    display_panel_chart(
+        "Service Subscriptions by Contract Type",
+        "Retained customers who subscribe to each service, split by contract type.",
+        services_chart,
+        height=470,
+    )
 
     st.markdown("###")
 
