@@ -230,7 +230,7 @@ page = render_sidebar()
 
 page_descriptions = {
     "Overview": "A complete view of your telecom customer base.",
-    "Demographics": "Understand who your customers are.",
+    "Demographics": "Understand who your customers are.(Retained Only)",
     "Services": "Explore customer subscriptions and service adoption.",
     "Contracts": "Understand customer contract and billing preferences.",
     "Financials": "Explore monthly charges and customer value.",
