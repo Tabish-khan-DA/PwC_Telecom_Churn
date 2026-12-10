@@ -6,7 +6,7 @@ from database.connection import run_query
 @st.cache_data(show_spinner=False)
 def get_contract_summary():
     """
-    Return contract counts and tenure metrics for retained customers only.
+    Return contract counts, tenure, and charge metrics for retained customers.
     Includes an overall retained-customer row for KPI calculations.
     """
 
@@ -14,7 +14,9 @@ def get_contract_summary():
         WITH retained AS (
             SELECT
                 Contract,
-                tenure
+                tenure,
+                TRY_CAST(TotalCharges AS DOUBLE) AS total_charges,
+                MonthlyCharges
             FROM customers
             WHERE Churn = 'No'
         ),
@@ -28,7 +30,9 @@ def get_contract_summary():
                     2
                 ) AS retained_customer_pct,
                 ROUND(AVG(tenure), 1) AS average_tenure,
-                MEDIAN(tenure) AS median_tenure
+                MEDIAN(tenure) AS median_tenure,
+                SUM(total_charges) AS total_charges,
+                MEDIAN(MonthlyCharges) AS median_monthly_charges
             FROM retained
             GROUP BY Contract
         )
@@ -37,7 +41,9 @@ def get_contract_summary():
             customers,
             retained_customer_pct,
             average_tenure,
-            median_tenure
+            median_tenure,
+            total_charges,
+            median_monthly_charges
         FROM contract_summary
 
         UNION ALL
@@ -47,7 +53,9 @@ def get_contract_summary():
             COUNT(*) AS customers,
             100.0 AS retained_customer_pct,
             ROUND(AVG(tenure), 1) AS average_tenure,
-            MEDIAN(tenure) AS median_tenure
+            MEDIAN(tenure) AS median_tenure,
+            SUM(total_charges) AS total_charges,
+            MEDIAN(MonthlyCharges) AS median_monthly_charges
         FROM retained
     """
 
