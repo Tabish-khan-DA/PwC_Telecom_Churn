@@ -1,6 +1,6 @@
 import streamlit as st
 
-from queries.descriptive import (
+from queries.overview import (
     get_overview_kpis,
     get_retained_customer_metrics,
 )
