@@ -1,9 +1,8 @@
 
 import streamlit as st
 import plotly.express as px
-from queries.descriptive import (
-    get_demographics_kpis,
-    get_demographics_distributions,
+from queries.demographics import (
+    get_demographics_summary,
     get_demographics_segment_analysis,
 )
 
@@ -188,13 +187,54 @@ def render_demographics():
     # LOAD DATA
     # -----------------------------------------------------
 
-    kpis = get_demographics_kpis()
+    summary = get_demographics_summary()
 
-    distributions = get_demographics_distributions()
+    def segment_row(name):
+        return summary.loc[summary["segment"] == name].iloc[0]
 
-    gender_data = distributions["gender"]
-    partner_data = distributions["partner"]
-    dependents_data = distributions["dependents"]
+    male = segment_row("Male")
+    female = segment_row("Female")
+    senior_male = segment_row("Senior Male")
+    senior_female = segment_row("Senior Female")
+    senior = segment_row("Senior")
+    non_senior = segment_row("Non-senior")
+
+    kpis = {
+        "male_customers": male["total_customers"],
+        "female_customers": female["total_customers"],
+        "senior_customers": senior["total_customers"],
+        "customers_with_partners": male["with_partners"] + female["with_partners"],
+        "customers_with_dependents": male["with_dependents"] + female["with_dependents"],
+    }
+
+    gender_data = __import__("pandas").DataFrame([
+        {"customer_group": "Overall", "gender": "Male", "customers": male["total_customers"]},
+        {"customer_group": "Overall", "gender": "Female", "customers": female["total_customers"]},
+        {"customer_group": "Senior", "gender": "Male", "customers": senior_male["total_customers"]},
+        {"customer_group": "Senior", "gender": "Female", "customers": senior_female["total_customers"]},
+        {"customer_group": "Non-senior", "gender": "Male", "customers": male["total_customers"] - senior_male["total_customers"]},
+        {"customer_group": "Non-senior", "gender": "Female", "customers": female["total_customers"] - senior_female["total_customers"]},
+    ])
+
+    partner_data = __import__("pandas").DataFrame([
+        {"customer_group": group, "Partner": status, "customers": count}
+        for group, yes_count, total in [
+            ("Overall", male["with_partners"] + female["with_partners"], male["total_customers"] + female["total_customers"]),
+            ("Senior", senior["with_partners"], senior["total_customers"]),
+            ("Non-senior", non_senior["with_partners"], non_senior["total_customers"]),
+        ]
+        for status, count in [("Yes", yes_count), ("No", total - yes_count)]
+    ])
+
+    dependents_data = __import__("pandas").DataFrame([
+        {"customer_group": group, "Dependents": status, "customers": count}
+        for group, yes_count, total in [
+            ("Overall", male["with_dependents"] + female["with_dependents"], male["total_customers"] + female["total_customers"]),
+            ("Senior", senior["with_dependents"], senior["total_customers"]),
+            ("Non-senior", non_senior["with_dependents"], non_senior["total_customers"]),
+        ]
+        for status, count in [("Yes", yes_count), ("No", total - yes_count)]
+    ])
 
     # -----------------------------------------------------
     # ROW 1 — CUSTOMER KPIs
