@@ -146,7 +146,7 @@ def render_contracts():
         color="Contract",
         orientation="h",
         barmode="stack",
-        custom_data=["Contract"],
+        custom_data=["population_pct"],
         category_orders={
             "Contract": CONTRACT_ORDER,
             "Service": [
@@ -167,7 +167,8 @@ def render_contracts():
         hovertemplate=(
             "Service: %{y}<br>"
             "Contract: %{fullData.name}<br>"
-            "Subscribed customers: %{x:,}"
+            "Subscribed customers: %{x:,}<br>"
+            "Share of retained customers in this contract: %{customdata[0]:.2f}%"
             "<extra></extra>"
         ),
     )
