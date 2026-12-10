@@ -234,6 +234,102 @@ def render_contracts():
         )
 
     # -----------------------------------------------------
+    # CHARGES BY CONTRACT TYPE
+    # -----------------------------------------------------
+
+    st.markdown("###")
+
+    total_charges_data = contract_summary[
+        contract_summary["Contract"].isin(CONTRACT_ORDER)
+    ].copy()
+
+    left, right = st.columns(2)
+
+    with left:
+        total_charges_chart = px.bar(
+            total_charges_data,
+            x="Contract",
+            y="total_charges",
+            color="Contract",
+            text="total_charges",
+            category_orders={"Contract": CONTRACT_ORDER},
+            color_discrete_map=CONTRACT_COLORS,
+        )
+
+        total_charges_chart.update_traces(
+            texttemplate="$%{y:,.0f}",
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate=(
+                "Contract: %{x}<br>"
+                "Total charges: $%{y:,.2f}"
+                "<extra></extra>"
+            ),
+        )
+
+        total_charges_chart.update_layout(
+            showlegend=False,
+            xaxis_title=None,
+            yaxis_title="Total charges ($)",
+            yaxis=dict(
+                showgrid=True,
+                gridcolor="rgba(120, 125, 145, 0.14)",
+                zeroline=False,
+                tickprefix="$",
+                tickformat=",.0f",
+            ),
+        )
+
+        display_panel_chart(
+            "Total Charges by Contract Type",
+            "Sum of total charges from retained customers.",
+            total_charges_chart,
+            height=430,
+        )
+
+    with right:
+        median_monthly_chart = px.bar(
+            total_charges_data,
+            x="Contract",
+            y="median_monthly_charges",
+            color="Contract",
+            text="median_monthly_charges",
+            category_orders={"Contract": CONTRACT_ORDER},
+            color_discrete_map=CONTRACT_COLORS,
+        )
+
+        median_monthly_chart.update_traces(
+            texttemplate="$%{y:.2f}",
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate=(
+                "Contract: %{x}<br>"
+                "Median monthly charge: $%{y:.2f}"
+                "<extra></extra>"
+            ),
+        )
+
+        median_monthly_chart.update_layout(
+            showlegend=False,
+            xaxis_title=None,
+            yaxis_title="Median monthly charge ($)",
+            yaxis=dict(
+                showgrid=True,
+                gridcolor="rgba(120, 125, 145, 0.14)",
+                zeroline=False,
+                tickprefix="$",
+                tickformat=",.2f",
+            ),
+        )
+
+        display_panel_chart(
+            "Median Monthly Charges by Contract Type",
+            "Median monthly charge among retained customers (median, not mean).",
+            median_monthly_chart,
+            height=430,
+        )
+
+    # -----------------------------------------------------
     # DETAILED DATA TABLES
     # -----------------------------------------------------
 
