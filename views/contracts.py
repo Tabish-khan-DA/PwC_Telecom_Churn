@@ -187,46 +187,49 @@ def render_contracts():
         )
 
     with right:
-        tenure_data = contract_summary[
+        retained_contract_data = contract_summary[
             contract_summary["Contract"].isin(CONTRACT_ORDER)
         ].copy()
 
-        tenure_chart = px.bar(
-            tenure_data,
+        retained_customers_chart = px.bar(
+            retained_contract_data,
             x="Contract",
-            y="median_tenure",
+            y="customers",
             color="Contract",
-            text="median_tenure",
+            text="customers",
+            custom_data=["retained_customer_pct"],
             category_orders={"Contract": CONTRACT_ORDER},
             color_discrete_map=CONTRACT_COLORS,
         )
 
-        tenure_chart.update_traces(
-            texttemplate="%{y:.0f} months",
+        retained_customers_chart.update_traces(
+            texttemplate="%{y:,.0f}",
             textposition="outside",
             cliponaxis=False,
             hovertemplate=(
                 "Contract: %{x}<br>"
-                "Median tenure: %{y:.1f} months"
+                "Retained customers: %{y:,.0f}<br>"
+                "Share of all retained customers: %{customdata[0]:.2f}%"
                 "<extra></extra>"
             ),
         )
 
-        tenure_chart.update_layout(
+        retained_customers_chart.update_layout(
             showlegend=False,
             xaxis_title=None,
-            yaxis_title="Median tenure (months)",
+            yaxis_title="Retained customers",
             yaxis=dict(
                 showgrid=True,
                 gridcolor="rgba(120, 125, 145, 0.14)",
                 zeroline=False,
+                tickformat=",d",
             ),
         )
 
         display_panel_chart(
-            "Median Tenure by Contract",
-            "Typical customer tenure among retained customers.",
-            tenure_chart,
+            "Retained Customers by Contract Type",
+            "Number of retained customers in each contract type. Hover to see its share of all retained customers.",
+            retained_customers_chart,
             height=430,
         )
 
