@@ -5,6 +5,7 @@ from queries.demographics import (
     get_demographics_summary,
     get_demographics_segment_analysis,
 )
+from queries.contracts import get_contract_demographics
 
 
 # ---------------------------------------------------------
@@ -296,6 +297,90 @@ def render_demographics():
             kpi_card(*card)
 
     st.markdown("###")
+
+    # -----------------------------------------------------
+    # DEMOGRAPHICS BY CONTRACT TYPE
+    # -----------------------------------------------------
+
+    contract_demographics = get_contract_demographics()
+
+    contract_chart = px.bar(
+        contract_demographics,
+        x="customers",
+        y="segment",
+        color="Contract",
+        orientation="h",
+        barmode="group",
+        text="customers",
+        custom_data=["population_pct"],
+        category_orders={
+            "Contract": [
+                "Month-to-month",
+                "One year",
+                "Two year",
+            ],
+            "segment": [
+                "Male",
+                "Female",
+                "Senior male",
+                "Senior female",
+                "Non-senior male",
+                "Non-senior female",
+                "Senior",
+                "Non-senior",
+            ],
+        },
+        color_discrete_map={
+            "Month-to-month": "#6586D8",
+            "One year": "#A58AE4",
+            "Two year": "#42A783",
+        },
+    )
+
+    contract_chart.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "Segment: %{y}<br>"
+            "Contract: %{fullData.name}<br>"
+            "Retained customers: %{x:,}<br>"
+            "Share of contract customers: %{customdata[0]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+
+    contract_chart.update_layout(
+        xaxis_title="Retained customers",
+        yaxis_title=None,
+        xaxis=dict(
+            showgrid=True,
+            gridcolor="rgba(120, 125, 145, 0.14)",
+            zeroline=False,
+            tickformat=",d",
+        ),
+        yaxis=dict(
+            categoryorder="array",
+            categoryarray=[
+                "Non-senior",
+                "Senior",
+                "Non-senior female",
+                "Non-senior male",
+                "Senior female",
+                "Senior male",
+                "Female",
+                "Male",
+            ],
+            showgrid=False,
+            ticks="",
+        ),
+    )
+
+    with st.container(border=True):
+        section_heading(
+            "Demographics by Contract Type",
+            "Retained customer counts across all eight demographic segments. Percentages are calculated within each contract type.",
+        )
+        display_chart(contract_chart, height=430, show_legend=True)
 
     # -----------------------------------------------------
     # PREPARE OVERALL DISTRIBUTIONS
