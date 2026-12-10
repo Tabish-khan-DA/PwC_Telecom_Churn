@@ -160,7 +160,7 @@ def get_contract_demographics():
 
 @st.cache_data(show_spinner=False)
 def get_services_by_contract():
-    """Return retained customers subscribed to each service, by contract type."""
+    """Return retained-customer service subscriptions and within-contract percentages."""
 
     sql = """
         WITH retained AS (
@@ -168,6 +168,7 @@ def get_services_by_contract():
                 Contract,
                 PhoneService,
                 MultipleLines,
+                InternetService,
                 OnlineSecurity,
                 OnlineBackup,
                 DeviceProtection,
@@ -177,6 +178,11 @@ def get_services_by_contract():
             FROM customers
             WHERE Churn = 'No'
         ),
+        contract_totals AS (
+            SELECT Contract, COUNT(*) AS total_customers
+            FROM retained
+            GROUP BY Contract
+        ),
         service_counts AS (
             SELECT Contract, 'Phone Service' AS Service, COUNT(*) AS customers
             FROM retained WHERE PhoneService = 'Yes' GROUP BY Contract
@@ -184,6 +190,12 @@ def get_services_by_contract():
             UNION ALL
             SELECT Contract, 'Multiple Lines', COUNT(*)
             FROM retained WHERE MultipleLines = 'Yes' GROUP BY Contract
+
+            UNION ALL
+            SELECT Contract, 'Internet Service', COUNT(*)
+            FROM retained
+            WHERE InternetService IN ('DSL', 'Fiber optic')
+            GROUP BY Contract
 
             UNION ALL
             SELECT Contract, 'Online Security', COUNT(*)
@@ -209,20 +221,29 @@ def get_services_by_contract():
             SELECT Contract, 'Streaming Movies', COUNT(*)
             FROM retained WHERE StreamingMovies = 'Yes' GROUP BY Contract
         )
-        SELECT Service, Contract, customers
-        FROM service_counts
+        SELECT
+            s.Service,
+            s.Contract,
+            s.customers,
+            ROUND(
+                100.0 * s.customers / NULLIF(t.total_customers, 0),
+                2
+            ) AS population_pct
+        FROM service_counts s
+        JOIN contract_totals t USING (Contract)
         ORDER BY
-            CASE Service
+            CASE s.Service
                 WHEN 'Phone Service' THEN 1
                 WHEN 'Multiple Lines' THEN 2
-                WHEN 'Online Security' THEN 3
-                WHEN 'Online Backup' THEN 4
-                WHEN 'Device Protection' THEN 5
-                WHEN 'Tech Support' THEN 6
-                WHEN 'Streaming TV' THEN 7
-                WHEN 'Streaming Movies' THEN 8
+                WHEN 'Internet Service' THEN 3
+                WHEN 'Online Security' THEN 4
+                WHEN 'Online Backup' THEN 5
+                WHEN 'Device Protection' THEN 6
+                WHEN 'Tech Support' THEN 7
+                WHEN 'Streaming TV' THEN 8
+                WHEN 'Streaming Movies' THEN 9
             END,
-            CASE Contract
+            CASE s.Contract
                 WHEN 'Month-to-month' THEN 1
                 WHEN 'One year' THEN 2
                 WHEN 'Two year' THEN 3
