@@ -1,193 +1,747 @@
-
-import streamlit as st
+import pandas as pd
 import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
 
-from queries.descriptive import (
-    get_churn_distribution,
-    get_churn_by_contract,
-    get_churn_by_internet_service,
-)
-
-from components.charts import section_heading, display_chart
+from queries.churn import get_churned_customer_records
+from components.charts import section_heading
+from components.kpi_cards import kpi_card
 
 
-def display_panel_chart(title, caption, fig, height=330):
+SERVICE_FIELDS = {
+    "PhoneService": "Phone Service",
+    "MultipleLines": "Multiple Lines",
+    "InternetService": "Internet Service",
+    "OnlineSecurity": "Online Security",
+    "OnlineBackup": "Online Backup",
+    "DeviceProtection": "Device Protection",
+    "TechSupport": "Tech Support",
+    "StreamingTV": "Streaming TV",
+    "StreamingMovies": "Streaming Movies",
+}
+
+ADD_ON_FIELDS = [
+    "OnlineSecurity",
+    "OnlineBackup",
+    "DeviceProtection",
+    "TechSupport",
+    "StreamingTV",
+    "StreamingMovies",
+]
+
+CONTRACT_ORDER = ["Month-to-month", "One year", "Two year"]
+CONTRACT_COLORS = {
+    "Month-to-month": "#6586D8",
+    "One year": "#A58AE4",
+    "Two year": "#42A783",
+}
+
+
+def display_panel_chart(title, caption, fig, height=360):
     with st.container(border=True):
         section_heading(title, caption)
-        display_chart(fig, height)
+        fig.update_layout(
+            height=height,
+            margin=dict(l=15, r=25, t=20, b=45),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(family="Inter", color="#77788D", size=11),
+        )
+        st.plotly_chart(
+            fig,
+            width="stretch",
+            config={"displayModeBar": False},
+        )
+
+
+def make_category_summary(data, column, label):
+    result = (
+        data[column]
+        .fillna("Missing")
+        .value_counts(dropna=False)
+        .rename_axis(label)
+        .reset_index(name="Churned customers")
+    )
+    result["Share of churned customers (%)"] = (
+        result["Churned customers"] / len(data) * 100
+    ).round(2)
+    return result
 
 
 def render_churn():
-
     section_heading(
         "Churn Analysis",
-        "Understand customer departures and how churn varies across service and contract categories.",
+        "Understand the profile, services, contracts and billed charges of customers who left the company.",
     )
+
+    churned = get_churned_customer_records().copy()
+    total_churned = len(churned)
+
+    if total_churned == 0:
+        st.warning("No churned customer records were returned.")
+        return
 
     # -----------------------------------------------------
-    # Overall churn distribution
+    # PREPARE CUSTOMER-LEVEL MEASURES
     # -----------------------------------------------------
 
-    churn_data = get_churn_distribution()
+    churned["TotalCharges"] = pd.to_numeric(churned["TotalCharges"], errors="coerce")
+    churned["MonthlyCharges"] = pd.to_numeric(churned["MonthlyCharges"], errors="coerce")
+    churned["tenure"] = pd.to_numeric(churned["tenure"], errors="coerce")
 
-    total_customers = int(churn_data["customers"].sum())
+    service_flags = pd.DataFrame(index=churned.index)
+    service_flags["Phone Service"] = churned["PhoneService"].eq("Yes")
+    service_flags["Multiple Lines"] = churned["MultipleLines"].eq("Yes")
+    service_flags["Internet Service"] = churned["InternetService"].isin(["DSL", "Fiber optic"])
+    for field in ADD_ON_FIELDS:
+        service_flags[SERVICE_FIELDS[field]] = churned[field].eq("Yes")
 
-    churned_customers = int(
-        churn_data.loc[
-            churn_data["Churn"] == "Yes",
-            "customers",
-        ].sum()
-    )
+    # Multiple Lines is a feature of Phone Service, not a separate base service.
+    # It is included in adoption and co-occurrence analysis, but excluded from
+    # the count of distinct service categories to avoid double-counting phone.
+    distinct_service_flags = service_flags.drop(columns=["Multiple Lines"])
+    active_service_count = distinct_service_flags.sum(axis=1)
 
-    retained_customers = int(
-        churn_data.loc[
-            churn_data["Churn"] == "No",
-            "customers",
-        ].sum()
-    )
-
-    churn_rate = (
-        churned_customers / total_customers * 100
-        if total_customers else 0
-    )
-
-    retention_rate = (
-        retained_customers / total_customers * 100
-        if total_customers else 0
-    )
-
-    st.markdown("###")
-
-    col1, col2, col3 = st.columns(3)
-
-    with col1:
-        st.metric(
-            "Total Customers",
-            f"{total_customers:,}",
-        )
-
-    with col2:
-        st.metric(
-            "Churn Rate",
-            f"{churn_rate:.2f}%",
-        )
-
-    with col3:
-        st.metric(
-            "Retention Rate",
-            f"{retention_rate:.2f}%",
-        )
-
-    st.markdown("###")
-
-    fig = px.pie(
-        churn_data,
-        names="Churn",
-        values="customers",
-        hole=0.65,
-        color="Churn",
-        color_discrete_map={
-            "Yes": "#DC6B79",
-            "No": "#42A783",
-        },
-    )
-
-    fig.update_traces(
-        textposition="inside",
-        textinfo="percent+label",
-    )
-
-    display_panel_chart(
-        "Overall Churn Distribution",
-        "Comparison of customers who left and customers who stayed.",
-        fig,
-    )
-
-    st.markdown("###")
+    average_tenure = churned["tenure"].mean()
+    median_tenure = churned["tenure"].median()
+    average_monthly = churned["MonthlyCharges"].mean()
+    median_monthly = churned["MonthlyCharges"].median()
+    total_billed = churned["TotalCharges"].sum()
+    average_billed = churned["TotalCharges"].mean()
 
     # -----------------------------------------------------
-    # Churn by contract
+    # EXECUTIVE CHURNED-CUSTOMER SNAPSHOT
     # -----------------------------------------------------
 
-    contract_data = get_churn_by_contract()
-
-    fig = px.bar(
-        contract_data,
-        x="Contract",
-        y="churn_rate",
-        color="Contract",
-        text_auto=".1f",
-        color_discrete_sequence=[
+    st.markdown("### Churned Customer Snapshot")
+    kpi_columns = st.columns(4)
+    kpi_definitions = [
+        (
+            "Churned Customers",
+            f"{total_churned:,}",
+            "Number of customers who left",
+            "♙",
+            "#DC6B79",
+            "#FCECEF",
+        ),
+        (
+            "Average Tenure",
+            f"{average_tenure:.1f} months",
+            f"Median tenure: {median_tenure:.1f} months",
+            "◷",
             "#6586D8",
+            "#EAF0FF",
+        ),
+        (
+            "Average Monthly Charge",
+            f"${average_monthly:,.2f}",
+            f"Median: ${median_monthly:,.2f}",
+            "↻",
             "#A58AE4",
+            "#F1ECFF",
+        ),
+        (
+            "Total Billed Charges",
+            f"${total_billed:,.0f}",
+            f"Average per churned customer: ${average_billed:,.2f}",
+            "◇",
             "#E8A06C",
-        ],
+            "#FFF1E7",
+        ),
+    ]
+    for column, definition in zip(kpi_columns, kpi_definitions):
+        with column:
+            kpi_card(*definition)
+
+    missing_total_charges = int(churned["TotalCharges"].isna().sum())
+    st.caption(
+        f"Churned customer records: {total_churned:,} · "
+        f"Missing TotalCharges values: {missing_total_charges:,} · "
+        "Percentages below represent the share of churned customers unless stated otherwise."
     )
 
-    fig.update_layout(
-        showlegend=False,
-        xaxis_title="Contract Type",
-        yaxis_title="Churn Rate (%)",
-    )
+    # -----------------------------------------------------
+    # DEMOGRAPHICS
+    # -----------------------------------------------------
 
+    st.markdown("### 1. Demographic Profile")
+
+    demographic_frames = []
+    for field, label in [
+        ("gender", "Gender"),
+        ("SeniorCitizen", "Senior citizen status"),
+        ("Partner", "Partner status"),
+        ("Dependents", "Dependent status"),
+    ]:
+        frame = make_category_summary(churned, field, label)
+        demographic_frames.append(frame)
+
+    demographic_columns = st.columns(2)
+    for idx, (field, label) in enumerate([
+        ("gender", "Gender"),
+        ("SeniorCitizen", "Senior Citizen Status"),
+        ("Partner", "Partner Status"),
+        ("Dependents", "Dependent Status"),
+    ]):
+        summary = make_category_summary(churned, field, label)
+        chart = px.bar(
+            summary,
+            x=label,
+            y="Churned customers",
+            color=label,
+            text="Churned customers",
+            custom_data=["Share of churned customers (%)"],
+            color_discrete_sequence=["#6586D8", "#A58AE4", "#E8A06C"],
+        )
+        chart.update_traces(
+            textposition="outside",
+            cliponaxis=False,
+            hovertemplate=(
+                label + ": %{x}<br>"
+                "Churned customers: %{y:,}<br>"
+                "Share of all churned customers: %{customdata[0]:.2f}%"
+                "<extra></extra>"
+            ),
+        )
+        chart.update_layout(
+            showlegend=False,
+            xaxis_title=label,
+            yaxis_title="Churned customers",
+            yaxis=dict(tickformat=",.0f", showgrid=True, zeroline=False),
+        )
+        with demographic_columns[idx % 2]:
+            display_panel_chart(
+                label + " of Churned Customers",
+                "Distribution within the churned-customer population.",
+                chart,
+                height=340,
+            )
+
+    churned["Household combination"] = (
+        "Partner: " + churned["Partner"].fillna("Missing").astype(str)
+        + " · Dependents: " + churned["Dependents"].fillna("Missing").astype(str)
+    )
+    household_summary = make_category_summary(churned, "Household combination", "Household combination")
+    household_chart = px.bar(
+        household_summary,
+        x="Churned customers",
+        y="Household combination",
+        orientation="h",
+        text="Churned customers",
+        custom_data=["Share of churned customers (%)"],
+        color_discrete_sequence=["#A58AE4"],
+    )
+    household_chart.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "Household: %{y}<br>"
+            "Churned customers: %{x:,}<br>"
+            "Share of churned customers: %{customdata[0]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+    household_chart.update_layout(
+        xaxis_title="Churned customers",
+        yaxis_title=None,
+        yaxis=dict(autorange="reversed", showgrid=False),
+    )
     display_panel_chart(
-        "Churn Rate by Contract",
-        "Percentage of customers who churned within each contract category.",
-        fig,
+        "Household Composition",
+        "Partner and dependent combinations among customers who left.",
+        household_chart,
+        height=350,
     )
 
     # -----------------------------------------------------
-    # Churn by internet service
+    # CONTRACT PROFILE
     # -----------------------------------------------------
 
-    internet_data = get_churn_by_internet_service()
+    st.markdown("### 2. Contract Profile")
 
-    fig = px.bar(
-        internet_data,
-        x="InternetService",
-        y="churn_rate",
-        color="InternetService",
-        text_auto=".1f",
-        color_discrete_sequence=[
-            "#6586D8",
-            "#A58AE4",
-            "#E8A06C",
-        ],
+    contract_summary = make_category_summary(churned, "Contract", "Contract type")
+    contract_summary["Contract type"] = pd.Categorical(
+        contract_summary["Contract type"],
+        categories=CONTRACT_ORDER,
+        ordered=True,
     )
+    contract_summary = contract_summary.sort_values("Contract type")
 
-    fig.update_layout(
+    contract_chart = px.bar(
+        contract_summary,
+        x="Contract type",
+        y="Churned customers",
+        color="Contract type",
+        text="Churned customers",
+        custom_data=["Share of churned customers (%)"],
+        color_discrete_map=CONTRACT_COLORS,
+        category_orders={"Contract type": CONTRACT_ORDER},
+    )
+    contract_chart.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "Contract: %{x}<br>"
+            "Churned customers: %{y:,}<br>"
+            "Share of churned customers: %{customdata[0]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+    contract_chart.update_layout(
         showlegend=False,
-        xaxis_title="Internet Service",
-        yaxis_title="Churn Rate (%)",
+        xaxis_title="Contract type",
+        yaxis_title="Churned customers",
+        yaxis=dict(tickformat=",.0f", showgrid=True, zeroline=False),
     )
-
     display_panel_chart(
-        "Churn Rate by Internet Service",
-        "Percentage of customers who churned within each internet service category.",
-        fig,
+        "Churned Customers by Contract Type",
+        "Which contract types account for the churned customer population? This is a composition chart, not a contract churn rate.",
+        contract_chart,
+        height=360,
     )
 
     # -----------------------------------------------------
-    # Supporting data
+    # SERVICE PROFILE
     # -----------------------------------------------------
 
-    with st.expander("View churn distribution data"):
-        st.dataframe(
-            churn_data,
-            use_container_width=True,
-            hide_index=True,
+    st.markdown("### 3. Service Profile")
+
+    adoption_counts = service_flags.sum().sort_values(ascending=False)
+    adoption_df = pd.DataFrame({
+        "Service": adoption_counts.index,
+        "Churned customers": adoption_counts.values,
+    })
+    adoption_df["Share of churned customers (%)"] = (
+        adoption_df["Churned customers"] / total_churned * 100
+    ).round(2)
+
+    adoption_chart = px.bar(
+        adoption_df,
+        x="Churned customers",
+        y="Service",
+        orientation="h",
+        text="Churned customers",
+        custom_data=["Share of churned customers (%)"],
+        color="Service",
+        color_discrete_sequence=px.colors.qualitative.Pastel,
+    )
+    adoption_chart.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "Service: %{y}<br>"
+            "Churned customers with service: %{x:,}<br>"
+            "Share of churned customers: %{customdata[0]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+    adoption_chart.update_layout(
+        showlegend=False,
+        xaxis_title="Churned customers",
+        yaxis_title=None,
+        yaxis=dict(autorange="reversed", showgrid=False),
+    )
+    display_panel_chart(
+        "Service Adoption Among Churned Customers",
+        "Counts customers who had each service when they left. Internet is counted for DSL/Fiber; add-ons and phone are counted when marked Yes.",
+        adoption_chart,
+        height=440,
+    )
+
+    internet_summary = make_category_summary(churned, "InternetService", "Internet service type")
+    internet_chart = px.bar(
+        internet_summary,
+        x="Internet service type",
+        y="Churned customers",
+        color="Internet service type",
+        text="Churned customers",
+        custom_data=["Share of churned customers (%)"],
+        color_discrete_map={"DSL": "#6586D8", "Fiber optic": "#A58AE4", "No": "#E8A06C"},
+    )
+    internet_chart.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "Internet service: %{x}<br>"
+            "Churned customers: %{y:,}<br>"
+            "Share of churned customers: %{customdata[0]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+    internet_chart.update_layout(
+        showlegend=False,
+        xaxis_title="Internet service type",
+        yaxis_title="Churned customers",
+        yaxis=dict(tickformat=",.0f", showgrid=True, zeroline=False),
+    )
+
+    addon_rows = []
+    internet_users = churned[churned["InternetService"].isin(["DSL", "Fiber optic"])]
+    for internet_type in ["DSL", "Fiber optic"]:
+        group = internet_users[internet_users["InternetService"] == internet_type]
+        denominator = len(group)
+        for field in ADD_ON_FIELDS:
+            count = int(group[field].eq("Yes").sum())
+            addon_rows.append({
+                "Internet type": internet_type,
+                "Service": SERVICE_FIELDS[field],
+                "Churned customers": count,
+                "Share within internet type (%)": round(100 * count / denominator, 2) if denominator else 0,
+            })
+    addon_df = pd.DataFrame(addon_rows)
+    addon_chart = px.bar(
+        addon_df,
+        x="Share within internet type (%)",
+        y="Service",
+        color="Internet type",
+        orientation="h",
+        barmode="group",
+        custom_data=["Churned customers"],
+        color_discrete_map={"DSL": "#6586D8", "Fiber optic": "#A58AE4"},
+    )
+    addon_chart.update_traces(
+        hovertemplate=(
+            "Service: %{y}<br>"
+            "Internet type: %{fullData.name}<br>"
+            "Share within this internet type: %{x:.2f}%<br>"
+            "Churned customers: %{customdata[0]:,}"
+            "<extra></extra>"
+        )
+    )
+    addon_chart.update_layout(
+        xaxis_title="Share within internet type (%)",
+        yaxis_title=None,
+        yaxis=dict(showgrid=False),
+    )
+
+    left, right = st.columns(2)
+    with left:
+        display_panel_chart(
+            "Internet Type of Churned Customers",
+            "DSL, Fiber optic and no-internet distribution within churned customers.",
+            internet_chart,
+            height=350,
+        )
+    with right:
+        display_panel_chart(
+            "Add-on Services: DSL vs Fiber",
+            "Add-on adoption among churned customers within each internet type. Each type has its own denominator.",
+            addon_chart,
+            height=430,
         )
 
-    with st.expander("View churn by contract data"):
-        st.dataframe(
-            contract_data,
-            use_container_width=True,
-            hide_index=True,
+    service_count_df = (
+        active_service_count.value_counts()
+        .sort_index()
+        .rename_axis("Number of active service categories")
+        .reset_index(name="Churned customers")
+    )
+    service_count_df["Share of churned customers (%)"] = (
+        service_count_df["Churned customers"] / total_churned * 100
+    ).round(2)
+    service_count_chart = px.bar(
+        service_count_df,
+        x="Number of active service categories",
+        y="Churned customers",
+        text="Churned customers",
+        custom_data=["Share of churned customers (%)"],
+        color_discrete_sequence=["#6586D8"],
+    )
+    service_count_chart.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "Active service categories: %{x}<br>"
+            "Churned customers: %{y:,}<br>"
+            "Share of churned customers: %{customdata[0]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+    service_count_chart.update_layout(
+        xaxis_title="Number of active service categories",
+        yaxis_title="Churned customers",
+        xaxis=dict(dtick=1, showgrid=False),
+    )
+    display_panel_chart(
+        "Number of Services Held Before Churning",
+        "Distribution of churned customers by the number of distinct active service categories. Multiple Lines is excluded from this count because it is a phone feature.",
+        service_count_chart,
+        height=350,
+    )
+
+    # -----------------------------------------------------
+    # FINANCIAL PROFILE
+    # -----------------------------------------------------
+
+    st.markdown("### 4. Financial Profile")
+
+    charge_band = pd.cut(
+        churned["MonthlyCharges"],
+        bins=list(range(0, 121, 10)) + [float("inf")],
+        right=False,
+        include_lowest=True,
+    )
+    monthly_distribution = (
+        charge_band.value_counts(sort=False)
+        .rename_axis("Monthly charge band")
+        .reset_index(name="Churned customers")
+    )
+    monthly_distribution["Share of churned customers (%)"] = (
+        monthly_distribution["Churned customers"] / total_churned * 100
+    ).round(2)
+    monthly_distribution["Monthly charge band"] = monthly_distribution["Monthly charge band"].astype(str)
+
+    monthly_chart = px.bar(
+        monthly_distribution,
+        x="Monthly charge band",
+        y="Churned customers",
+        text="Churned customers",
+        custom_data=["Share of churned customers (%)"],
+        color_discrete_sequence=["#A58AE4"],
+    )
+    monthly_chart.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "Monthly charge: %{x}<br>"
+            "Churned customers: %{y:,}<br>"
+            "Share of churned customers: %{customdata[0]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+    monthly_chart.update_layout(
+        xaxis_title="Monthly charge band ($)",
+        yaxis_title="Churned customers",
+        yaxis=dict(tickformat=",.0f", showgrid=True, zeroline=False),
+    )
+
+    total_charge_band = pd.cut(
+        churned["TotalCharges"],
+        bins=[-0.01, 500, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, float("inf")],
+        right=True,
+    )
+    lifetime_distribution = (
+        total_charge_band.value_counts(sort=False)
+        .rename_axis("Cumulative TotalCharges band")
+        .reset_index(name="Churned customers")
+    )
+    lifetime_distribution["Share of churned customers (%)"] = (
+        lifetime_distribution["Churned customers"] / total_churned * 100
+    ).round(2)
+    lifetime_distribution["Cumulative TotalCharges band"] = lifetime_distribution["Cumulative TotalCharges band"].astype(str)
+
+    lifetime_chart = px.bar(
+        lifetime_distribution,
+        x="Cumulative TotalCharges band",
+        y="Churned customers",
+        text="Churned customers",
+        custom_data=["Share of churned customers (%)"],
+        color_discrete_sequence=["#42A783"],
+    )
+    lifetime_chart.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "Cumulative TotalCharges: %{x}<br>"
+            "Churned customers: %{y:,}<br>"
+            "Share of churned customers: %{customdata[0]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+    lifetime_chart.update_layout(
+        xaxis_title="Recorded cumulative TotalCharges band ($)",
+        yaxis_title="Churned customers",
+        yaxis=dict(tickformat=",.0f", showgrid=True, zeroline=False),
+    )
+
+    left, right = st.columns(2)
+    with left:
+        display_panel_chart(
+            "Monthly Charges Before Churn",
+            "Distribution of the monthly charge amounts associated with churned customers.",
+            monthly_chart,
+            height=390,
+        )
+    with right:
+        display_panel_chart(
+            "Cumulative Billed Charges Before Churn",
+            "Distribution of recorded lifetime TotalCharges for churned customers. This is cumulative billing, not profit or cash collected.",
+            lifetime_chart,
+            height=390,
         )
 
-    with st.expander("View churn by internet service data"):
-        st.dataframe(
-            internet_data,
-            use_container_width=True,
-            hide_index=True,
+    charges_by_contract = (
+        churned.groupby("Contract", dropna=False)
+        .agg(
+            churned_customers=("Contract", "size"),
+            total_monthly_charges=("MonthlyCharges", "sum"),
+            average_monthly_charge=("MonthlyCharges", "mean"),
+            total_billed_charges=("TotalCharges", "sum"),
+            average_total_charges=("TotalCharges", "mean"),
         )
+        .reset_index()
+        .rename(columns={"Contract": "Contract type"})
+    )
+    charges_by_contract["Share of churned customers (%)"] = (
+        charges_by_contract["churned_customers"] / total_churned * 100
+    ).round(2)
+    charges_by_contract["Share of churned TotalCharges (%)"] = (
+        charges_by_contract["total_billed_charges"] / total_billed * 100
+    ).round(2) if total_billed else 0
+
+    contract_charge_chart = px.bar(
+        charges_by_contract,
+        x="Contract type",
+        y="total_billed_charges",
+        color="Contract type",
+        text="total_billed_charges",
+        custom_data=["Share of churned customers (%)", "Share of churned TotalCharges (%)", "churned_customers"],
+        color_discrete_map=CONTRACT_COLORS,
+    )
+    contract_charge_chart.update_traces(
+        texttemplate="$%{y:,.0f}",
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "Contract: %{x}<br>"
+            "Cumulative billed charges: $%{y:,.2f}<br>"
+            "Churned customers: %{customdata[2]:,}<br>"
+            "Share of churned customers: %{customdata[0]:.2f}%<br>"
+            "Share of churned-customer TotalCharges: %{customdata[1]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+    contract_charge_chart.update_layout(
+        showlegend=False,
+        xaxis_title="Contract type",
+        yaxis_title="Sum of TotalCharges ($)",
+        yaxis=dict(tickprefix="$", tickformat=",.0f", showgrid=True, zeroline=False),
+    )
+    display_panel_chart(
+        "Cumulative Billed Charges by Contract",
+        "Total recorded lifetime charges from churned customers, grouped by their contract type.",
+        contract_charge_chart,
+        height=380,
+    )
+
+    payment_summary = make_category_summary(churned, "PaymentMethod", "Payment method")
+    payment_chart = px.bar(
+        payment_summary,
+        x="Churned customers",
+        y="Payment method",
+        orientation="h",
+        text="Churned customers",
+        custom_data=["Share of churned customers (%)"],
+        color_discrete_sequence=["#6586D8"],
+    )
+    payment_chart.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "Payment method: %{y}<br>"
+            "Churned customers: %{x:,}<br>"
+            "Share of churned customers: %{customdata[0]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+    payment_chart.update_layout(
+        xaxis_title="Churned customers",
+        yaxis_title=None,
+        yaxis=dict(autorange="reversed", showgrid=False),
+    )
+    display_panel_chart(
+        "Payment Method of Churned Customers",
+        "Payment methods recorded for customers who left.",
+        payment_chart,
+        height=360,
+    )
+
+    # -----------------------------------------------------
+    # TENURE PROFILE
+    # -----------------------------------------------------
+
+    st.markdown("### 5. Tenure Before Churn")
+
+    tenure_bins = [-1, 6, 12, 24, 36, 48, 60, 72]
+    tenure_labels = ["0–6", "7–12", "13–24", "25–36", "37–48", "49–60", "61–72"]
+    tenure_band = pd.cut(churned["tenure"], bins=tenure_bins, labels=tenure_labels)
+    tenure_summary = (
+        tenure_band.value_counts(sort=False)
+        .rename_axis("Tenure before churn (months)")
+        .reset_index(name="Churned customers")
+    )
+    tenure_summary["Share of churned customers (%)"] = (
+        tenure_summary["Churned customers"] / total_churned * 100
+    ).round(2)
+
+    tenure_chart = px.bar(
+        tenure_summary,
+        x="Tenure before churn (months)",
+        y="Churned customers",
+        text="Churned customers",
+        custom_data=["Share of churned customers (%)"],
+        color_discrete_sequence=["#DC6B79"],
+    )
+    tenure_chart.update_traces(
+        textposition="outside",
+        cliponaxis=False,
+        hovertemplate=(
+            "Tenure: %{x} months<br>"
+            "Churned customers: %{y:,}<br>"
+            "Share of churned customers: %{customdata[0]:.2f}%"
+            "<extra></extra>"
+        ),
+    )
+    tenure_chart.update_layout(
+        xaxis_title="Tenure before churn (months)",
+        yaxis_title="Churned customers",
+        yaxis=dict(tickformat=",.0f", showgrid=True, zeroline=False),
+    )
+    display_panel_chart(
+        "When Did Churned Customers Leave?",
+        "Shows the tenure at which customers left, grouped into month ranges. This identifies when churned customers tended to depart; it is not a time-to-event survival model.",
+        tenure_chart,
+        height=380,
+    )
+
+    # -----------------------------------------------------
+    # DETAIL TABLES
+    # -----------------------------------------------------
+
+    st.markdown("### Management Detail")
+
+    with st.expander("Demographic and household detail"):
+        st.table(household_summary)
+        for label, frame in zip(
+            ["Gender", "Senior citizen status", "Partner status", "Dependent status"],
+            demographic_frames,
+        ):
+            st.markdown(f"**{label}**")
+            st.table(frame)
+
+    with st.expander("Contract detail"):
+        st.table(contract_summary)
+
+    with st.expander("Service adoption detail"):
+        st.table(adoption_df)
+
+    with st.expander("Internet add-on detail"):
+        st.dataframe(addon_df, width="stretch", hide_index=True)
+
+    with st.expander("Financial detail by contract"):
+        st.dataframe(charges_by_contract, width="stretch", hide_index=True)
+
+    with st.expander("Payment method detail"):
+        st.table(payment_summary)
+
+    with st.expander("Tenure detail"):
+        st.table(tenure_summary)
+
+    st.info(
+        "Scope: this page uses churned customers only (Churn = 'Yes'). "
+        "Percentages describe the composition of the churned-customer population, "
+        "not churn rates. MonthlyCharges is the customer's recorded monthly charge; "
+        "TotalCharges is cumulative recorded billing. These fields do not measure profit "
+        "or verified cash collected. The dataset does not provide a churn reason, so "
+        "these breakdowns describe who left and what they had, not why each person left."
+    )
