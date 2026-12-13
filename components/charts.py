@@ -20,7 +20,6 @@ def display_chart(fig, height=300):
         plot_bgcolor="rgba(0,0,0,0)",
         font=dict(
             family="Inter",
-            color="#77788D",
             size=11,
         ),
         legend=dict(
@@ -35,5 +34,5 @@ def display_chart(fig, height=300):
     st.plotly_chart(
         fig,
         width="stretch",
-        config={"displayModeBar": True},
+        
     )
