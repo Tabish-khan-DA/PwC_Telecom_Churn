@@ -71,7 +71,11 @@ def make_category_summary(data, column, label):
 
 def make_churn_rate_summary(data, column, label):
     working = data[[column, "Churn"]].copy()
-    working[column] = working[column].fillna("Missing").astype(str)
+    # Convert categorical columns before filling nulls; "Missing" may not be
+    # an existing category in pandas Categorical data.
+    working[column] = working[column].astype("object").where(
+        working[column].notna(), "Missing"
+    ).astype(str)
     summary = working.groupby(column).agg(
         total_customers=("Churn", "size"),
         churned_customers=("Churn", lambda values: values.eq("Yes").sum()),
