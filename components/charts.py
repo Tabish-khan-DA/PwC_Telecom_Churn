@@ -34,6 +34,6 @@ def display_chart(fig, height=300):
 
     st.plotly_chart(
         fig,
-        use_container_width=True,
+        width="stretch",
         config={"displayModeBar": False},
     )
