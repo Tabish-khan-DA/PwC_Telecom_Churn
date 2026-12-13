@@ -10,6 +10,7 @@ from queries.financials import (
     get_tenure_billing_analysis,
 )
 from components.charts import section_heading
+from components.kpi_cards import kpi_card
 
 
 CONTRACT_ORDER = ["Month-to-month", "One year", "Two year"]
@@ -65,31 +66,43 @@ def render_financials():
         (
             "Recurring Monthly Charges",
             f"${float(kpis['total_monthly_charges'] or 0):,.0f}",
-            "Sum of customer monthly charges",
+            "Total monthly charges from retained customers",
+            "↻",
+            "#6586D8",
+            "#EAF0FF",
         ),
         (
             "Average Monthly Charge",
             f"${float(kpis['average_monthly_charge'] or 0):,.2f}",
-            "Average charge per customer",
+            "Average per retained customer",
+            "▣",
+            "#A58AE4",
+            "#F1ECFF",
         ),
         (
             "Cumulative Billed Charges",
             f"${float(kpis['total_billed_charges'] or 0):,.0f}",
-            "Sum of recorded lifetime TotalCharges",
+            "Recorded lifetime charges for retained customers",
+            "◇",
+            "#42A783",
+            "#E8F6F0",
         ),
         (
             "Median Lifetime Billed",
             f"${float(kpis['median_lifetime_billed'] or 0):,.2f}",
-            "Median TotalCharges per customer",
+            "Median TotalCharges per retained customer",
+            "◷",
+            "#E8A06C",
+            "#FFF1E7",
         ),
     ]
 
-    for column, (label, value, help_text) in zip(kpi_columns, kpi_definitions):
+    for column, definition in zip(kpi_columns, kpi_definitions):
         with column:
-            st.metric(label, value, help=help_text)
+            kpi_card(*definition)
 
     st.caption(
-        f"Customer records: {int(kpis['total_customers']):,} · "
+        f"Retained customers: {int(kpis['total_customers']):,} · "
         f"Records without a usable TotalCharges value: {int(kpis['missing_total_charges']):,}"
     )
 
