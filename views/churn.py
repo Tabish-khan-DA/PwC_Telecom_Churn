@@ -3,7 +3,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 import streamlit as st
 
-from queries.churn import get_churned_customer_records
+from queries.churn import get_churned_customer_records, get_churn_rate_records
 from components.charts import section_heading
 from components.kpi_cards import kpi_card
 
@@ -68,6 +68,48 @@ def make_category_summary(data, column, label):
     return result
 
 
+
+def make_churn_rate_summary(data, column, label):
+    working = data[[column, "Churn"]].copy()
+    working[column] = working[column].fillna("Missing").astype(str)
+    summary = working.groupby(column).agg(
+        total_customers=("Churn", "size"),
+        churned_customers=("Churn", lambda values: values.eq("Yes").sum()),
+    ).reset_index().rename(columns={
+        column: label,
+        "total_customers": "Total customers",
+        "churned_customers": "Churned customers",
+    })
+    summary["Churn rate (%)"] = (
+        summary["Churned customers"] / summary["Total customers"] * 100
+    ).round(2)
+    return summary.sort_values("Churn rate (%)", ascending=False)
+
+
+def render_churn_rate_chart(data, column, label):
+    summary = make_churn_rate_summary(data, column, label)
+    chart = px.bar(
+        summary, x="Churn rate (%)", y=label, orientation="h",
+        text="Churn rate (%)",
+        custom_data=["Churned customers", "Total customers"],
+        color_discrete_sequence=["#DC6B79"],
+    )
+    chart.update_traces(
+        texttemplate="%{x:.1f}%", textposition="outside", cliponaxis=False,
+        hovertemplate=(
+            label + ": %{y}<br>Churn rate: %{x:.2f}%<br>"
+            "Churned customers: %{customdata[0]:,}<br>"
+            "Total customers in segment: %{customdata[1]:,}<extra></extra>"
+        ),
+    )
+    chart.update_layout(
+        xaxis_title="Churn rate (%)", yaxis_title=None,
+        xaxis=dict(ticksuffix="%", showgrid=True, zeroline=False),
+        yaxis=dict(autorange="reversed", showgrid=False), showlegend=False,
+    )
+    return summary, chart
+
+
 def render_churn():
     section_heading(
         "Churn Analysis",
@@ -75,6 +117,7 @@ def render_churn():
     )
 
     churned = get_churned_customer_records().copy()
+    all_customers = get_churn_rate_records().copy()
     total_churned = len(churned)
 
     if total_churned == 0:
@@ -85,6 +128,9 @@ def render_churn():
     # PREPARE CUSTOMER-LEVEL MEASURES
     # -----------------------------------------------------
 
+    all_customers["TotalCharges"] = pd.to_numeric(all_customers["TotalCharges"], errors="coerce")
+    all_customers["MonthlyCharges"] = pd.to_numeric(all_customers["MonthlyCharges"], errors="coerce")
+    all_customers["tenure"] = pd.to_numeric(all_customers["tenure"], errors="coerce")
     churned["TotalCharges"] = pd.to_numeric(churned["TotalCharges"], errors="coerce")
     churned["MonthlyCharges"] = pd.to_numeric(churned["MonthlyCharges"], errors="coerce")
     churned["tenure"] = pd.to_numeric(churned["tenure"], errors="coerce")
@@ -159,6 +205,86 @@ def render_churn():
         f"Missing TotalCharges values: {missing_total_charges:,} · "
         "Percentages below represent the share of churned customers unless stated otherwise."
     )
+
+    # -----------------------------------------------------
+    # ACTUAL CHURN RATES — FULL POPULATION DENOMINATORS
+    # -----------------------------------------------------
+
+    st.markdown("### Actual Churn Rates by Customer Segment")
+    st.caption(
+        "These rates use all customers in each segment as the denominator: "
+        "churned customers in the segment divided by all customers in the segment."
+    )
+
+    rate_dimensions = [
+        ("Contract", "Contract type"),
+        ("gender", "Gender"),
+        ("SeniorCitizen", "Senior citizen status"),
+        ("Partner", "Partner status"),
+        ("Dependents", "Dependent status"),
+        ("InternetService", "Internet service"),
+        ("PhoneService", "Phone service"),
+        ("MultipleLines", "Multiple lines"),
+        ("OnlineSecurity", "Online security"),
+        ("OnlineBackup", "Online backup"),
+        ("DeviceProtection", "Device protection"),
+        ("TechSupport", "Tech support"),
+        ("StreamingTV", "Streaming TV"),
+        ("StreamingMovies", "Streaming movies"),
+        ("PaperlessBilling", "Paperless billing"),
+        ("PaymentMethod", "Payment method"),
+    ]
+    rate_summaries = {}
+    rate_columns = st.columns(2)
+    for idx, (field, label) in enumerate(rate_dimensions):
+        summary, chart = render_churn_rate_chart(all_customers, field, label)
+        rate_summaries[label] = summary
+        with rate_columns[idx % 2]:
+            display_panel_chart(
+                "Churn Rate by " + label,
+                "Churned customers divided by all customers in this segment.",
+                chart,
+                height=max(300, min(440, 220 + len(summary) * 34)),
+            )
+
+    all_customers["Monthly charge band"] = pd.cut(
+        all_customers["MonthlyCharges"],
+        bins=[-float("inf"), 30, 50, 70, 90, 110, float("inf")],
+        labels=["Under $30", "$30–$49.99", "$50–$69.99", "$70–$89.99", "$90–$109.99", "$110+"],
+        right=False,
+    )
+    all_customers["Cumulative billed charge band"] = pd.cut(
+        all_customers["TotalCharges"],
+        bins=[-float("inf"), 500, 1000, 2000, 3000, 4000, 5000, 6000, 7000, 8000, 9000, float("inf")],
+        labels=["Under $500", "$500–$999", "$1,000–$1,999", "$2,000–$2,999",
+                "$3,000–$3,999", "$4,000–$4,999", "$5,000–$5,999",
+                "$6,000–$6,999", "$7,000–$7,999", "$8,000–$8,999", "$9,000+"],
+        right=False,
+    )
+    all_customers["Tenure band"] = pd.cut(
+        all_customers["tenure"],
+        bins=[-1, 6, 12, 24, 36, 48, 60, 72],
+        labels=["0–6 months", "7–12 months", "13–24 months", "25–36 months",
+                "37–48 months", "49–60 months", "61–72 months"],
+    )
+    for field, label in [
+        ("Monthly charge band", "Monthly charge band"),
+        ("Cumulative billed charge band", "Cumulative billed charge band"),
+        ("Tenure band", "Tenure band"),
+    ]:
+        summary, chart = render_churn_rate_chart(all_customers, field, label)
+        rate_summaries[label] = summary
+        display_panel_chart(
+            "Churn Rate by " + label,
+            "Churned customers divided by all customers in this segment.",
+            chart,
+            height=360,
+        )
+
+    with st.expander("All segment churn-rate tables"):
+        for label, summary in rate_summaries.items():
+            st.markdown("**" + label + "**")
+            st.table(summary)
 
     # -----------------------------------------------------
     # DEMOGRAPHICS
