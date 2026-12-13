@@ -305,6 +305,14 @@ def render_contracts():
         contract_summary["Contract"].isin(CONTRACT_ORDER)
     ].copy()
 
+    # Each contract's share of total charges across all retained customers.
+    all_retained_charges = float(overall["total_charges"] or 0)
+    total_charges_data["total_charges_pct"] = (
+        100.0 * total_charges_data["total_charges"] / all_retained_charges
+        if all_retained_charges
+        else 0.0
+    )
+
     left, right = st.columns(2)
 
     with left:
@@ -314,6 +322,7 @@ def render_contracts():
             y="total_charges",
             color="Contract",
             text="total_charges",
+            custom_data=["total_charges_pct"],
             category_orders={"Contract": CONTRACT_ORDER},
             color_discrete_map=CONTRACT_COLORS,
         )
@@ -324,7 +333,8 @@ def render_contracts():
             cliponaxis=False,
             hovertemplate=(
                 "Contract: %{x}<br>"
-                "Total charges: $%{y:,.2f}"
+                "Total charges: $%{y:,.2f}<br>"
+                "Share of total retained-customer charges: %{customdata[0]:.2f}%"
                 "<extra></extra>"
             ),
         )
@@ -344,7 +354,7 @@ def render_contracts():
 
         display_panel_chart(
             "Total Charges by Contract Type",
-            "Sum of total charges from retained customers.",
+            "Sum of total charges from retained customers. Hover to see each contract type's percentage of total retained-customer charges.",
             total_charges_chart,
             height=430,
         )
