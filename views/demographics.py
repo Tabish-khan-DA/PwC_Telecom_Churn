@@ -76,7 +76,7 @@ def display_chart(fig, height=280, show_legend=True):
     st.plotly_chart(
         fig,
         width="stretch",
-        config={"displayModeBar": False},
+        config={"displayModeBar": True},
     )
 
 
