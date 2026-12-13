@@ -228,9 +228,9 @@ page = render_sidebar()
 page_descriptions = {
     "Overview": "A complete view of your telecom customer base.",
     "Demographics": "Understand who your customers are.(Retained Only)",
-    "Services": "Explore customer subscriptions and service adoption.",
-    "Contracts": "Explore contract distribution and retained-customer demographics.",
-    "Financials": "Explore monthly charges and customer value.",
+    "Services": "Explore customer subscriptions and service adoption.(Retained Only)",
+    "Contracts": "Explore contract distribution and retained-customer demographics.(Retained Only)",
+    "Financials": "Explore monthly charges and customer value.(Retained Only)",
     "Churn Analysis": "Explore customer retention and churn patterns.",
     "Statistical Analysis": "Explore statistical relationships and significance.",
     "Predictive Analysis": "Explore customer churn prediction models.",
