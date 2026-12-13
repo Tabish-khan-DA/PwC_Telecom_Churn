@@ -54,9 +54,21 @@ def display_panel_chart(title, caption, fig, height=360):
         )
 
 
+def display_category_values(series, column):
+    if column == "SeniorCitizen":
+        return series.replace({
+            0: "Non-senior citizens",
+            1: "Senior citizens",
+            "0": "Non-senior citizens",
+            "1": "Senior citizens",
+        })
+    return series
+
+
 def make_category_summary(data, column, label):
+    values = display_category_values(data[column], column)
     result = (
-        data[column]
+        values
         .fillna("Missing")
         .value_counts(dropna=False)
         .rename_axis(label)
@@ -73,6 +85,7 @@ def make_churn_rate_summary(data, column, label):
     working = data[[column, "Churn"]].copy()
     # Convert categorical columns before filling nulls; "Missing" may not be
     # an existing category in pandas Categorical data.
+    working[column] = display_category_values(working[column], column)
     working[column] = working[column].astype("object").where(
         working[column].notna(), "Missing"
     ).astype(str)
@@ -107,7 +120,7 @@ def render_churn_rate_chart(data, column, label):
         ),
     )
     chart.update_layout(
-        xaxis_title="Churned customers as a percentage of segment (%)", yaxis_title=label,
+        xaxis_title="Churn rate (%)", yaxis_title=label,
         xaxis=dict(ticksuffix="%", showgrid=True, zeroline=False),
         yaxis=dict(autorange="reversed", showgrid=False), showlegend=False,
     )
@@ -265,7 +278,7 @@ def render_churn():
         rate_summaries[label] = summary
         with rate_columns[idx % 2]:
             display_panel_chart(
-                "Percentage of Customers Who Churned by " + label,
+                "Churn Rate by " + label,
                 "Percentage of customers in each segment who churned. Hover to see the churned and total customer counts.",
                 chart,
                 height=max(300, min(440, 220 + len(summary) * 34)),
