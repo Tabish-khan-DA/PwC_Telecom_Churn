@@ -34,7 +34,7 @@ def render_sidebar():
         st.markdown(
             """
             <div class="profile-footer">
-                <strong style="color:#343349;">
+                <strong style="color:var(--text-color);">
                     Data Analyst
                 </strong>
                 <br>
