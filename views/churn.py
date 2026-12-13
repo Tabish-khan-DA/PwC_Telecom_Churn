@@ -107,7 +107,7 @@ def render_churn_rate_chart(data, column, label):
         ),
     )
     chart.update_layout(
-        xaxis_title="Churn rate (%)", yaxis_title=None,
+        xaxis_title="Churned customers as a percentage of segment (%)", yaxis_title=label,
         xaxis=dict(ticksuffix="%", showgrid=True, zeroline=False),
         yaxis=dict(autorange="reversed", showgrid=False), showlegend=False,
     )
@@ -265,8 +265,8 @@ def render_churn():
         rate_summaries[label] = summary
         with rate_columns[idx % 2]:
             display_panel_chart(
-                "Churn Rate by " + label,
-                "Churned customers divided by all customers in this segment.",
+                "Percentage of Customers Who Churned by " + label,
+                "Percentage of customers in each segment who churned. Hover to see the churned and total customer counts.",
                 chart,
                 height=max(300, min(440, 220 + len(summary) * 34)),
             )
@@ -356,13 +356,13 @@ def render_churn():
         chart.update_layout(
             showlegend=False,
             xaxis_title=label,
-            yaxis_title="Churned customers",
+            yaxis_title="Number of churned customers",
             yaxis=dict(tickformat=",.0f", showgrid=True, zeroline=False),
         )
         with demographic_columns[idx % 2]:
             display_panel_chart(
-                label + " of Churned Customers",
-                "Distribution within the churned-customer population.",
+                "Churned Customers by " + label,
+                "Number of customers who left, grouped by " + label.lower() + ". Percentages in the hover details show each group’s share of all churned customers.",
                 chart,
                 height=340,
             )
@@ -392,13 +392,13 @@ def render_churn():
         ),
     )
     household_chart.update_layout(
-        xaxis_title="Churned customers",
-        yaxis_title=None,
+        xaxis_title="Number of churned customers",
+        yaxis_title="Household composition",
         yaxis=dict(autorange="reversed", showgrid=False),
     )
     display_panel_chart(
-        "Household Composition",
-        "Partner and dependent combinations among customers who left.",
+        "Churned Customers by Household Composition",
+        "Number of churned customers for each partner-and-dependent household group.",
         household_chart,
         height=350,
     )
@@ -444,8 +444,8 @@ def render_churn():
         yaxis=dict(tickformat=",.0f", showgrid=True, zeroline=False),
     )
     display_panel_chart(
-        "Churned Customers by Contract Type",
-        "Which contract types account for the churned customer population? This is a composition chart, not a contract churn rate.",
+        "Number of Churned Customers by Contract Type",
+        "Counts customers who left in each contract group. This shows the composition of churned customers, not the percentage of each contract group that churned.",
         contract_chart,
         height=360,
     )
@@ -487,13 +487,13 @@ def render_churn():
     )
     adoption_chart.update_layout(
         showlegend=False,
-        xaxis_title="Churned customers",
-        yaxis_title=None,
+        xaxis_title="Number of churned customers",
+        yaxis_title="Service",
         yaxis=dict(autorange="reversed", showgrid=False),
     )
     display_panel_chart(
-        "Service Adoption Among Churned Customers",
-        "Counts customers who had each service when they left. Internet is counted for DSL/Fiber; add-ons and phone are counted when marked Yes.",
+        "Service Subscriptions Held by Churned Customers",
+        "Number of churned customers who had each service when they left. A customer can appear in more than one service category.",
         adoption_chart,
         height=440,
     )
@@ -567,15 +567,15 @@ def render_churn():
     left, right = st.columns(2)
     with left:
         display_panel_chart(
-            "Internet Type of Churned Customers",
-            "DSL, Fiber optic and no-internet distribution within churned customers.",
+            "Churned Customers by Internet Service Type",
+            "Number of churned customers with DSL, Fiber optic or no internet service.",
             internet_chart,
             height=350,
         )
     with right:
         display_panel_chart(
-            "Add-on Services: DSL vs Fiber",
-            "Add-on adoption among churned customers within each internet type. Each type has its own denominator.",
+            "Add-on Service Adoption Among Churned DSL and Fiber Customers",
+            "Percentage of churned DSL customers and churned Fiber optic customers who had each add-on service. Each internet type is calculated separately.",
             addon_chart,
             height=430,
         )
@@ -609,12 +609,12 @@ def render_churn():
     )
     service_count_chart.update_layout(
         xaxis_title="Number of active service categories",
-        yaxis_title="Churned customers",
+        yaxis_title="Number of churned customers",
         xaxis=dict(dtick=1, showgrid=False),
     )
     display_panel_chart(
-        "Number of Services Held Before Churning",
-        "Distribution of churned customers by the number of distinct active service categories. Multiple Lines is excluded from this count because it is a phone feature.",
+        "Churned Customers by Number of Active Service Categories",
+        "Number of distinct active service categories held by each churned customer. Multiple Lines is excluded because it is a phone feature.",
         service_count_chart,
         height=350,
     )
@@ -660,8 +660,8 @@ def render_churn():
         ),
     )
     monthly_chart.update_layout(
-        xaxis_title="Monthly charge band ($)",
-        yaxis_title="Churned customers",
+        xaxis_title="Monthly charge range ($)",
+        yaxis_title="Number of churned customers",
         yaxis=dict(tickformat=",.0f", showgrid=True, zeroline=False),
     )
 
@@ -699,23 +699,23 @@ def render_churn():
         ),
     )
     lifetime_chart.update_layout(
-        xaxis_title="Recorded cumulative TotalCharges band ($)",
-        yaxis_title="Churned customers",
+        xaxis_title="Cumulative billed amount range ($)",
+        yaxis_title="Number of churned customers",
         yaxis=dict(tickformat=",.0f", showgrid=True, zeroline=False),
     )
 
     left, right = st.columns(2)
     with left:
         display_panel_chart(
-            "Monthly Charges Before Churn",
-            "Distribution of the monthly charge amounts associated with churned customers.",
+            "Churned Customers by Monthly Charge Amount",
+            "Number of churned customers in each recorded monthly charge range.",
             monthly_chart,
             height=390,
         )
     with right:
         display_panel_chart(
-            "Cumulative Billed Charges Before Churn",
-            "Distribution of recorded lifetime TotalCharges for churned customers. This is cumulative billing, not profit or cash collected.",
+            "Churned Customers by Cumulative Billed Charges",
+            "Number of churned customers in each recorded lifetime billing range. TotalCharges is cumulative billing, not monthly revenue, profit or verified cash collected.",
             lifetime_chart,
             height=390,
         )
@@ -764,12 +764,12 @@ def render_churn():
     contract_charge_chart.update_layout(
         showlegend=False,
         xaxis_title="Contract type",
-        yaxis_title="Sum of TotalCharges ($)",
+        yaxis_title="Total cumulative billed charges ($)",
         yaxis=dict(tickprefix="$", tickformat=",.0f", showgrid=True, zeroline=False),
     )
     display_panel_chart(
-        "Cumulative Billed Charges by Contract",
-        "Total recorded lifetime charges from churned customers, grouped by their contract type.",
+        "Total Cumulative Billed Charges from Churned Customers by Contract",
+        "Sum of recorded lifetime TotalCharges for customers who churned, grouped by contract type. This is cumulative billing, not profit or cash collected.",
         contract_charge_chart,
         height=380,
     )
@@ -800,8 +800,8 @@ def render_churn():
         yaxis=dict(autorange="reversed", showgrid=False),
     )
     display_panel_chart(
-        "Payment Method of Churned Customers",
-        "Payment methods recorded for customers who left.",
+        "Churned Customers by Payment Method",
+        "Number of customers who churned in each recorded payment-method category.",
         payment_chart,
         height=360,
     )
@@ -843,13 +843,13 @@ def render_churn():
         ),
     )
     tenure_chart.update_layout(
-        xaxis_title="Tenure before churn (months)",
-        yaxis_title="Churned customers",
+        xaxis_title="Customer tenure when they left (months)",
+        yaxis_title="Number of churned customers",
         yaxis=dict(tickformat=",.0f", showgrid=True, zeroline=False),
     )
     display_panel_chart(
-        "When Did Churned Customers Leave?",
-        "Shows the tenure at which customers left, grouped into month ranges. This identifies when churned customers tended to depart; it is not a time-to-event survival model.",
+        "Churned Customers by Customer Tenure at Departure",
+        "Number of churned customers by the number of months they had been with the company when they left. This describes the churned population; it is not a churn rate.",
         tenure_chart,
         height=380,
     )
