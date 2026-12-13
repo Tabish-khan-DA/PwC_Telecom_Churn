@@ -496,10 +496,3 @@ def render_services():
     with st.expander("Service pair counts and percentages"):
         st.dataframe(pair_counts, width="stretch")
         st.dataframe(pair_pct.round(2), width="stretch")
-
-    st.info(
-        "Scope: all calculations on this page use retained customers only (Churn = 'No'). "
-        "Internet Service is counted as subscribed for DSL or Fiber optic. "
-        "Add-on services are counted only when their value is 'Yes'. "
-        "No churn rates, churn comparisons or churn explanations are calculated here."
-    )
