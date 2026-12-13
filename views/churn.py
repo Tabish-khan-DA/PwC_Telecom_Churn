@@ -159,7 +159,6 @@ def render_churn():
     )
     combination_df = (
         combination_labels.value_counts()
-        .head(12)
         .rename_axis("Service combination")
         .reset_index(name="Churned customers")
     )
