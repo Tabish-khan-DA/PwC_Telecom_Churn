@@ -75,7 +75,7 @@ def display_chart(fig, height=280, show_legend=True):
 
     st.plotly_chart(
         fig,
-        use_container_width=True,
+        width="stretch",
         config={"displayModeBar": False},
     )
 
@@ -770,6 +770,6 @@ def render_demographics():
 
         st.dataframe(
             summary,
-            use_container_width=True,
+            width="stretch",
             hide_index=True,
         )
