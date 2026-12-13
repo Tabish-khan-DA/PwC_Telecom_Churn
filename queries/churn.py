@@ -1,3 +1,8 @@
+import streamlit as st
+
+from database.connection import run_query
+
+
 @st.cache_data(show_spinner=False)
 def get_churn_rate_records():
     """Return the full-population fields needed to calculate segment churn rates."""
@@ -27,11 +32,6 @@ def get_churn_rate_records():
         FROM customers
     """
     return run_query(sql)
-
-
-import streamlit as st
-
-from database.connection import run_query
 
 
 @st.cache_data(show_spinner=False)
