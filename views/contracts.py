@@ -43,7 +43,7 @@ def display_panel_chart(title, caption, fig, height=360):
             margin=dict(l=15, r=25, t=15, b=45),
             paper_bgcolor="rgba(0,0,0,0)",
             plot_bgcolor="rgba(0,0,0,0)",
-            font=dict(family="Inter", color="#77788D", size=11),
+            font=dict(family="Inter", size=11),
             legend=dict(
                 orientation="h",
                 yanchor="bottom",
@@ -57,7 +57,7 @@ def display_panel_chart(title, caption, fig, height=360):
         st.plotly_chart(
             fig,
             width="stretch",
-            config={"displayModeBar": True},
+            
         )
 
 
