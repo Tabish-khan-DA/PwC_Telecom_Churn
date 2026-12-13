@@ -57,7 +57,7 @@ def display_panel_chart(title, caption, fig, height=360):
         st.plotly_chart(
             fig,
             width="stretch",
-            config={"displayModeBar": False},
+            config={"displayModeBar": True},
         )
 
 
