@@ -216,8 +216,14 @@ def render_churn():
         "churned customers in the segment divided by all customers in the segment."
     )
 
+    all_customers["Household combination"] = (
+        "Partner: " + all_customers["Partner"].fillna("Missing").astype(str)
+        + " · Dependents: " + all_customers["Dependents"].fillna("Missing").astype(str)
+    )
+
     rate_dimensions = [
         ("Contract", "Contract type"),
+        ("Household combination", "Household combination"),
         ("gender", "Gender"),
         ("SeniorCitizen", "Senior citizen status"),
         ("Partner", "Partner status"),
@@ -864,9 +870,11 @@ def render_churn():
         st.table(tenure_summary)
 
     st.info(
-        "Scope: this page uses churned customers only (Churn = 'Yes'). "
-        "Percentages describe the composition of the churned-customer population, "
-        "not churn rates. MonthlyCharges is the customer's recorded monthly charge; "
+        "The detailed customer profile uses churned customers only (Churn = 'Yes'). "
+        "The actual segment churn-rate section uses all customers only to calculate each segment denominator: "
+        "churned customers in the segment divided by all customers in that segment. "
+        "Other percentages describe the composition of the churned-customer population. "
+        "MonthlyCharges is the customer's recorded monthly charge; "
         "TotalCharges is cumulative recorded billing. These fields do not measure profit "
         "or verified cash collected. The dataset does not provide a churn reason, so "
         "these breakdowns describe who left and what they had, not why each person left."
