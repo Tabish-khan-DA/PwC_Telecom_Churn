@@ -13,6 +13,7 @@ def get_financial_kpis():
                 MonthlyCharges,
                 TRY_CAST(NULLIF(TRIM(CAST(TotalCharges AS VARCHAR)), '') AS DOUBLE) AS total_charges
             FROM customers
+            WHERE Churn = 'No'
         )
         SELECT
             COUNT(*) AS total_customers,
@@ -41,6 +42,7 @@ def get_charges_by_contract():
                 MonthlyCharges,
                 TRY_CAST(NULLIF(TRIM(CAST(TotalCharges AS VARCHAR)), '') AS DOUBLE) AS total_charges
             FROM customers
+            WHERE Churn = 'No'
         ),
         totals AS (
             SELECT
@@ -77,6 +79,7 @@ def get_billing_method_analysis():
         WITH base AS (
             SELECT PaymentMethod, MonthlyCharges
             FROM customers
+            WHERE Churn = 'No'
         ),
         totals AS (
             SELECT COUNT(*) AS portfolio_customers, SUM(MonthlyCharges) AS portfolio_monthly_charges
@@ -107,6 +110,7 @@ def get_monthly_charge_distribution():
                 FLOOR(MonthlyCharges / 10) * 10 AS charge_band,
                 COUNT(*) AS customers
             FROM customers
+            WHERE Churn = 'No'
             GROUP BY charge_band
         ),
         totals AS (
@@ -132,6 +136,7 @@ def get_billing_preference_analysis():
         WITH base AS (
             SELECT PaperlessBilling, MonthlyCharges
             FROM customers
+            WHERE Churn = 'No'
         ),
         totals AS (
             SELECT COUNT(*) AS portfolio_customers, SUM(MonthlyCharges) AS portfolio_monthly_charges
@@ -167,6 +172,7 @@ def get_tenure_billing_analysis():
                 tenure,
                 TRY_CAST(NULLIF(TRIM(CAST(TotalCharges AS VARCHAR)), '') AS DOUBLE) AS total_charges
             FROM customers
+            WHERE Churn = 'No'
         ),
         totals AS (
             SELECT COUNT(*) AS portfolio_customers, SUM(total_charges) AS portfolio_total_charges
