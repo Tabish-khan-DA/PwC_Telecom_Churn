@@ -372,9 +372,3 @@ def render_financials():
     with st.expander("Tenure cohort billing detail"):
         st.dataframe(tenure_data, width="stretch", hide_index=True)
 
-    st.info(
-        "Interpretation note: MonthlyCharges represents the sum of current customer monthly charges, "
-        "not verified cash collections or accounting revenue. TotalCharges is cumulative billed "
-        "charges recorded for each customer. The dataset does not contain operating costs, "
-        "acquisition costs, payment failures, taxes or margins, so profitability cannot be calculated."
-    )
