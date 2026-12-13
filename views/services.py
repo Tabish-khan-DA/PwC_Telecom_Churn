@@ -488,7 +488,7 @@ def render_services():
         st.dataframe(service_count_df, width="stretch", hide_index=True)
 
     with st.expander("Top service combinations"):
-        st.dataframe(combination_df, width="stretch", hide_index=True)
+        st.table(combination_df)
 
     with st.expander("Internet add-on adoption by internet type"):
         st.dataframe(addon_df, width="stretch", hide_index=True)
