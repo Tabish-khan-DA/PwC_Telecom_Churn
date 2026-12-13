@@ -37,10 +37,7 @@ st.markdown(
     }
 
     .stApp {
-        background:
-            radial-gradient(circle at 90% 5%, rgba(224,216,255,0.35), transparent 25%),
-            radial-gradient(circle at 5% 85%, rgba(255,226,211,0.30), transparent 25%),
-            #F6F7FB;
+        background: var(--background-color);
     }
 
     .block-container {
@@ -49,8 +46,8 @@ st.markdown(
     }
 
     [data-testid="stSidebar"] {
-        background: linear-gradient(180deg, #FFFFFF 0%, #F8F7FC 100%);
-        border-right: 1px solid #E9E8F1;
+        background: var(--secondary-background-color);
+        border-right: 1px solid var(--secondary-background-color);
     }
 
     [data-testid="stSidebar"] > div:first-child {
@@ -64,14 +61,14 @@ st.markdown(
     }
 
     .brand-title {
-        color: #25243A;
+        color: var(--text-color);
         font-size: 21px;
         font-weight: 800;
         letter-spacing: -0.7px;
     }
 
     .brand-subtitle {
-        color: #858397;
+        color: var(--text-color);
         font-size: 11px;
         margin-top: 3px;
         letter-spacing: 1px;
@@ -88,7 +85,7 @@ st.markdown(
     }
 
     .page-title {
-        color: #24243A;
+        color: var(--text-color);
         font-size: 31px;
         font-weight: 800;
         letter-spacing: -1.2px;
@@ -97,7 +94,7 @@ st.markdown(
     }
 
     .page-subtitle {
-        color: #85869A;
+        color: var(--text-color);
         font-size: 13px;
         margin-top: 6px;
         margin-bottom: 24px;
@@ -105,21 +102,21 @@ st.markdown(
     }
 
     .section-title {
-        color: #29283D;
+        color: var(--text-color);
         font-size: 18px;
         font-weight: 750;
         margin-bottom: 3px;
     }
 
     .section-caption {
-        color: #9292A3;
+        color: var(--text-color);
         font-size: 12px;
         margin-bottom: 15px;
     }
 
     .kpi-card {
-        background: rgba(255,255,255,0.88);
-        border: 1px solid rgba(224,224,237,0.9);
+        background: var(--secondary-background-color);
+        border: 1px solid var(--secondary-background-color);
         border-radius: 17px;
         height: 130px;
         min-height: 130px;
@@ -161,13 +158,13 @@ st.markdown(
     }
 
     .kpi-label {
-        color: #77788D;
+        color: var(--text-color);
         font-size: 12px;
         font-weight: 600;
     }
 
     .kpi-value {
-        color: #28273D;
+        color: var(--text-color);
         font-size: 27px;
         font-weight: 800;
         letter-spacing: -0.9px;
@@ -175,23 +172,23 @@ st.markdown(
     }
 
     .kpi-description {
-        color: #9999A9;
+        color: var(--text-color);
         font-size: 10px;
         margin-top: 7px;
     }
 
     .profile-footer {
-        border-top: 1px solid #ECEBF2;
+        border-top: 1px solid var(--secondary-background-color);
         margin-top: 30px;
         padding-top: 17px;
-        color: #9292A3;
+        color: var(--text-color);
         font-size: 11px;
     }
 
     div[data-testid="stSelectbox"] > div > div {
         border-radius: 10px;
-        border-color: #E5E4ED;
-        background: white;
+        border-color: var(--secondary-background-color);
+        background: var(--background-color);
     }
 
     div[data-testid="stPlotlyChart"] {
@@ -199,7 +196,7 @@ st.markdown(
     }
 
     h1, h2, h3 {
-        color: #29283D;
+        color: var(--text-color);
     }
 
     @media (max-width: 900px) {
