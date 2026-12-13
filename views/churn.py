@@ -152,6 +152,21 @@ def render_churn():
     distinct_service_flags = service_flags.drop(columns=["Multiple Lines"])
     active_service_count = distinct_service_flags.sum(axis=1)
 
+    # Each churned customer is assigned to one exact combination of services.
+    combination_labels = service_flags.apply(
+        lambda row: " + ".join(row.index[row.values].tolist()) if row.any() else "No listed services",
+        axis=1,
+    )
+    combination_df = (
+        combination_labels.value_counts()
+        .head(12)
+        .rename_axis("Service combination")
+        .reset_index(name="Churned customers")
+    )
+    combination_df["Share of churned customers (%)"] = (
+        combination_df["Churned customers"] / total_churned * 100
+    ).round(2)
+
     average_tenure = churned["tenure"].mean()
     median_tenure = churned["tenure"].median()
     average_monthly = churned["MonthlyCharges"].mean()
@@ -860,6 +875,13 @@ def render_churn():
 
     with st.expander("Service adoption detail"):
         st.table(adoption_df)
+
+    with st.expander("Top service combinations among churned customers"):
+        st.caption(
+            "Each churned customer is assigned to one exact combination of active services. "
+            "The percentage is the share of all churned customers represented by that combination."
+        )
+        st.table(combination_df)
 
     with st.expander("Internet add-on detail"):
         st.dataframe(addon_df, width="stretch", hide_index=True)
