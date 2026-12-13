@@ -397,14 +397,6 @@ def render_services():
     # PHONE SERVICE AND MULTIPLE LINES
     # -----------------------------------------------------
 
-    phone_df = pd.DataFrame([
-        {
-            "Phone category": "Phone service",
-            "Status": "Yes" if value == "Yes" else "No",
-            "Customers": int((service_data["PhoneService"] == value).sum()),
-        }
-        for value in ["Yes", "No"]
-    ])
     multiple_lines_df = (
         service_data["MultipleLines"]
         .value_counts(dropna=False)
