@@ -875,10 +875,10 @@ def render_churn():
     with st.expander("Service adoption detail"):
         st.table(adoption_df)
 
-    with st.expander("Top service combinations among churned customers"):
+    with st.expander("All service combinations among churned customers"):
         st.caption(
-            "Each churned customer is assigned to one exact combination of active services. "
-            "The percentage is the share of all churned customers represented by that combination."
+            "This table lists every distinct combination of active services found among churned customers; it is not limited to the top combinations. "
+            "Each churned customer is assigned to one exact combination. The percentage is the share of all churned customers represented by that combination."
         )
         st.table(combination_df)
 
