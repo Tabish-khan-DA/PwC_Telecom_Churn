@@ -907,13 +907,3 @@ def render_churn():
     with st.expander("Tenure detail"):
         st.table(tenure_summary)
 
-    st.info(
-        "The detailed customer profile uses churned customers only (Churn = 'Yes'). "
-        "The actual segment churn-rate section uses all customers only to calculate each segment denominator: "
-        "churned customers in the segment divided by all customers in that segment. "
-        "Other percentages describe the composition of the churned-customer population. "
-        "MonthlyCharges is the customer's recorded monthly charge; "
-        "TotalCharges is cumulative recorded billing. These fields do not measure profit "
-        "or verified cash collected. The dataset does not provide a churn reason, so "
-        "these breakdowns describe who left and what they had, not why each person left."
-    )
