@@ -64,6 +64,24 @@ def _cramers_v(table):
     return np.sqrt(phi2_corrected / denominator) if denominator > 0 else np.nan
 
 
+def _holm_adjust(p_values):
+    """Holm step-down adjusted p-values, preserving input order."""
+    p = np.asarray(p_values, dtype=float)
+    adjusted = np.full(p.shape, np.nan)
+    valid = np.isfinite(p)
+    values = p[valid]
+    if not len(values):
+        return adjusted
+    order = np.argsort(values)
+    ranked = values[order]
+    corrected = ranked * (len(ranked) - np.arange(len(ranked)))
+    corrected = np.maximum.accumulate(corrected)
+    restored = np.empty_like(corrected)
+    restored[order] = np.minimum(corrected, 1.0)
+    adjusted[valid] = restored
+    return adjusted
+
+
 def _safe_p(value):
     if not np.isfinite(value):
         return "—"
@@ -126,6 +144,7 @@ def _categorical_results(data):
     result = pd.DataFrame(rows)
     if not result.empty:
         result["FDR-adjusted p"] = _fdr_bh(result["p-value"])
+        result["Holm-adjusted p"] = _holm_adjust(result["p-value"])
         result = result.sort_values("Cramér's V", ascending=False)
     return result
 
@@ -182,7 +201,9 @@ def _continuous_results(data, fields):
     result = pd.DataFrame(rows)
     if not result.empty:
         result["Welch FDR p"] = _fdr_bh(result["Welch p"])
+        result["Welch Holm p"] = _holm_adjust(result["Welch p"])
         result["Mann–Whitney FDR p"] = _fdr_bh(result["Mann–Whitney p"])
+        result["Mann–Whitney Holm p"] = _holm_adjust(result["Mann–Whitney p"])
     return result
 
 
@@ -201,9 +222,11 @@ def _correlation_results(data):
     result = pd.DataFrame(rows)
     if not result.empty:
         result["FDR-adjusted p"] = np.nan
+        result["Holm-adjusted p"] = np.nan
         for method in ["Pearson", "Spearman"]:
             mask = result["Method"].eq(method)
             result.loc[mask, "FDR-adjusted p"] = _fdr_bh(result.loc[mask, "p-value"])
+            result.loc[mask, "Holm-adjusted p"] = _holm_adjust(result.loc[mask, "p-value"])
     return result
 
 
@@ -356,8 +379,9 @@ def render_statistical_analysis():
             display = categorical.copy()
             display["p-value"] = display["p-value"].map(_safe_p)
             display["FDR-adjusted p"] = display["FDR-adjusted p"].map(_safe_p)
+            display["Holm-adjusted p"] = display["Holm-adjusted p"].map(_safe_p)
             st.dataframe(
-                display[["Variable", "Test", "Statistic", "df", "Cramér's V", "p-value", "FDR-adjusted p", "Minimum expected", "Customers"]],
+                display[["Variable", "Test", "Statistic", "df", "Cramér's V", "p-value", "FDR-adjusted p", "Holm-adjusted p", "Minimum expected", "Customers"]],
                 width="stretch", hide_index=True,
             )
             selected = st.selectbox(
@@ -427,14 +451,14 @@ def render_statistical_analysis():
             )
             _panel("Mean comparison", "Mean values are shown in the original units: months for tenure and currency units for charges.", fig, 350)
             display = continuous.copy()
-            for col in ["Welch p", "Welch FDR p", "Mann–Whitney p", "Mann–Whitney FDR p"]:
+            for col in ["Welch p", "Welch FDR p", "Welch Holm p", "Mann–Whitney p", "Mann–Whitney FDR p", "Mann–Whitney Holm p"]:
                 display[col] = display[col].map(_safe_p)
             st.dataframe(
                 display[[
                     "Variable", "Churned n", "Retained n", "Churned mean", "Retained mean",
                     "Mean difference (Yes - No)", "95% CI lower", "95% CI upper",
-                    "Hedges' g", "Welch p", "Welch FDR p", "Mann–Whitney p",
-                    "Mann–Whitney FDR p", "Churned median", "Retained median",
+                    "Hedges' g", "Welch p", "Welch FDR p", "Welch Holm p", "Mann–Whitney p",
+                    "Mann–Whitney FDR p", "Mann–Whitney Holm p", "Churned median", "Retained median",
                 ]],
                 width="stretch", hide_index=True,
             )
@@ -451,7 +475,7 @@ def render_statistical_analysis():
                 count_display[[
                     "Variable", "Churned n", "Retained n", "Churned mean", "Retained mean",
                     "Churned median", "Retained median", "Mean difference (Yes - No)",
-                    "Welch FDR p", "Mann–Whitney FDR p", "Rank-biserial",
+                    "Welch FDR p", "Welch Holm p", "Mann–Whitney FDR p", "Mann–Whitney Holm p", "Rank-biserial",
                 ]],
                 width="stretch", hide_index=True,
             )
@@ -485,6 +509,7 @@ def render_statistical_analysis():
             display = correlations.copy()
             display["p-value"] = display["p-value"].map(_safe_p)
             display["FDR-adjusted p"] = display["FDR-adjusted p"].map(_safe_p)
+            display["Holm-adjusted p"] = display["Holm-adjusted p"].map(_safe_p)
             st.dataframe(display, width="stretch", hide_index=True)
 
         matrix_fields = CONTINUOUS_FIELDS + COUNT_FIELDS
@@ -637,10 +662,10 @@ def render_statistical_analysis():
         section_heading("Methods and interpretation", "The page uses the same analysis principles documented in the statistical notebook.")
         st.markdown(
             """
-            - Categorical: Pearson chi-square (Fisher exact for sparse 2×2 tables), bias-corrected Cramér's V and BH-FDR.
+            - Categorical: Pearson chi-square (Fisher exact for sparse 2×2 tables), bias-corrected Cramér's V, BH-FDR and Holm adjustment.
             - Category churn rates: 95% Wilson confidence intervals.
-            - Continuous and ticket-count comparisons: Welch mean differences with 95% confidence intervals, Hedges' g, Mann–Whitney U, rank-biserial effect and separate BH-FDR families.
-            - Correlations: Pearson and Spearman coefficients, with separate BH-FDR adjustments.
+            - Continuous and ticket-count comparisons: Welch mean differences with 95% confidence intervals, Hedges' g, Mann–Whitney U, rank-biserial effect, and separate BH-FDR and Holm adjustments.
+            - Correlations: Pearson and Spearman coefficients, with separate BH-FDR and Holm adjustments.
             - Adjusted logistic regression: complete-case model with the same exclusions and structural recoding as the notebook; diagnostics include spline comparisons, VIF and influence/separation screens.
             - Sensitivity: staged MonthlyCharges models and the focused MonthlyCharges × streaming-group likelihood-ratio test.
             """
@@ -649,5 +674,5 @@ def render_statistical_analysis():
             "**Important limitations:** Statistical association is not causation. P-values do not measure effect size or business importance. The dataset is a customer snapshot and does not provide reliable event timestamps for support tickets; confirm that ticket information was available before the prediction point before using it in a predictive model. TotalCharges is cumulative recorded billing, not monthly revenue, profit or verified cash collection."
         )
         st.caption(
-            "FDR correction controls the expected proportion of false discoveries within each displayed test family. It does not remove confounding or correct for every possible analytical decision."
+            "BH-FDR controls the expected proportion of false discoveries; Holm controls family-wise error. Both are applied within each displayed test family. Neither removes confounding or corrects for every possible analytical decision."
         )
