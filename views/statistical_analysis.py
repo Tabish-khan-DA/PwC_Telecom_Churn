@@ -365,7 +365,8 @@ def render_statistical_analysis():
                 textposition="outside", cliponaxis=False,
                 hovertemplate=(
                     "Category: %{y}<br>Churn rate: %{x:.2f}%<br>"
-                    "Churned: %{customdata[0]:,}<br>Total in category: %{customdata[1]:,}<extra></extra>"
+                    "Churned: %{customdata[0]:,}<br>Total in category: %{customdata[1]:,}<br>"
+                    "95% Wilson CI: %{customdata[2]:.1f}%–%{customdata[3]:.1f}%<extra></extra>"
                 ),
             )
             fig.update_layout(xaxis_title="Churn rate (%)", yaxis_title=None, showlegend=False)
@@ -603,12 +604,12 @@ def render_statistical_analysis():
         section_heading("Methods and interpretation", "The page uses the same analysis principles documented in the statistical notebook.")
         st.markdown(
             """
-            - **Population:** all customers with a valid Yes/No churn outcome.
-            - **Categorical fields:** Pearson chi-square test; bias-corrected Cramér's V; Benjamini–Hochberg false-discovery-rate adjustment across categorical tests.
-            - **Continuous fields:** Welch independent-samples t-test for mean differences and Mann–Whitney U as a complementary rank-based test. Hedges' g and rank-biserial correlation describe effect magnitude.
-            - **Count fields:** the same group comparisons are shown, but ticket distributions are treated as zero-heavy and right-skewed.
-            - **Correlations:** Pearson and Spearman are both reported. Churn is coded No = 0 and Yes = 1.
-            - **Confidence interval:** the 95% interval shown for continuous fields is a Welch confidence interval for the mean difference (churned minus retained).
+            - Categorical: Pearson chi-square (Fisher exact for sparse 2×2 tables), bias-corrected Cramér's V and BH-FDR.
+            - Category churn rates: 95% Wilson confidence intervals.
+            - Continuous and ticket-count comparisons: Welch mean differences with 95% confidence intervals, Hedges' g, Mann–Whitney U, rank-biserial effect and separate BH-FDR families.
+            - Correlations: Pearson and Spearman coefficients, with separate BH-FDR adjustments.
+            - Adjusted logistic regression: complete-case model with the same exclusions and structural recoding as the notebook; diagnostics include spline comparisons, VIF and influence/separation screens.
+            - Sensitivity: staged MonthlyCharges models and the focused MonthlyCharges × streaming-group likelihood-ratio test.
             """
         )
         st.warning(
