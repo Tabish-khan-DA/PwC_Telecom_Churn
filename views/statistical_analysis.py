@@ -247,8 +247,8 @@ def render_statistical_analysis():
     summary_cols[1].metric("Continuous differences", f"{continuous_count}/{len(continuous)}", "Welch FDR p < 0.05")
     summary_cols[2].metric("Support-ticket differences", f"{count_significant}/{len(counts)}", "Mann–Whitney FDR p < 0.05")
 
-    overview_tab, categorical_tab, numeric_tab, correlation_tab, methods_tab = st.tabs([
-        "Overview", "Categorical associations", "Numeric & support", "Correlations", "Methods & limitations"
+    overview_tab, categorical_tab, numeric_tab, correlation_tab, adjusted_tab, methods_tab = st.tabs([
+        "Overview", "Categorical associations", "Numeric & support", "Correlations", "Adjusted logistic model", "Methods & limitations"
     ])
 
     with overview_tab:
@@ -448,6 +448,57 @@ def render_statistical_analysis():
             "Use this to identify overlapping information between numerical features. Correlation does not by itself establish harmful multicollinearity.",
             heatmap, 430,
         )
+
+
+    with adjusted_tab:
+        section_heading(
+            "Adjusted associations with churn",
+            "Logistic regression estimates the relationship with churn while accounting for the other included variables. Odds ratios are adjusted, not causal effects.",
+        )
+        model_fields = [
+            "tenure", "MonthlyCharges", "Contract", "InternetService",
+            "OnlineSecurity", "TechSupport", "PaymentMethod",
+            "OnlineBackup", "DeviceProtection", "PaperlessBilling",
+            "SeniorCitizen", "Partner", "Dependents", "gender",
+            "PhoneService", "MultipleLines", "StreamingTV", "StreamingMovies",
+        ]
+        model_data = data[["Churn"] + model_fields].dropna().copy()
+        try:
+            import statsmodels.formula.api as smf
+            formula_terms = [
+                "tenure", "MonthlyCharges", "C(Contract)", "C(InternetService)",
+                "C(OnlineSecurity)", "C(TechSupport)", "C(PaymentMethod)",
+                "C(OnlineBackup)", "C(DeviceProtection)", "C(PaperlessBilling)",
+                "C(SeniorCitizen)", "C(Partner)", "C(Dependents)", "C(gender)",
+                "C(PhoneService)", "C(MultipleLines)", "C(StreamingTV)", "C(StreamingMovies)",
+            ]
+            formula = "Churn_binary ~ " + " + ".join(formula_terms)
+            model_fit = smf.logit(formula, data=model_data.assign(
+                Churn_binary=model_data["Churn"].map({"No": 0, "Yes": 1})
+            )).fit(disp=False, maxiter=200)
+            params = model_fit.params
+            confidence = model_fit.conf_int()
+            odds = pd.DataFrame({
+                "Term": params.index,
+                "Adjusted odds ratio": np.exp(params.values),
+                "95% CI lower": np.exp(confidence[0].values),
+                "95% CI upper": np.exp(confidence[1].values),
+                "p-value": model_fit.pvalues.values,
+            })
+            odds = odds[odds["Term"] != "Intercept"].sort_values("p-value")
+            odds["p-value"] = odds["p-value"].map(_safe_p)
+            st.metric("Customers in adjusted model", f"{len(model_data):,}")
+            st.metric("Model pseudo R² (McFadden)", f"{model_fit.prsquared:.3f}")
+            st.caption("Odds ratios above 1 indicate higher adjusted odds of churn; below 1 indicate lower adjusted odds. Categorical terms are compared with their reference category. Numeric terms are per one-unit increase.")
+            st.dataframe(odds, width="stretch", hide_index=True)
+            st.warning(
+                "This model excludes customerID, cumulative TotalCharges (strongly overlaps with tenure and MonthlyCharges), and ticket counts (their timing is not established). Check convergence and sparse categories before treating estimates as stable. Odds ratios are associations, not causal effects."
+            )
+        except ImportError:
+            st.error("The adjusted model requires statsmodels. Install it in the project environment before using this tab.")
+        except Exception as exc:
+            st.error(f"The adjusted logistic model could not be estimated: {exc}")
+            st.info("Check convergence, category levels, missing values and possible separation before interpreting the model.")
 
     with methods_tab:
         section_heading("Methods and interpretation", "The page uses the same analysis principles documented in the statistical notebook.")
