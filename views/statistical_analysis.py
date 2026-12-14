@@ -280,10 +280,11 @@ def render_statistical_analysis():
         if not correlations.empty:
             ticket = correlations.loc[correlations["Variable"] == "numTechTickets"]
             if not ticket.empty:
-                row = ticket.iloc[0]
+                pearson_row = ticket.loc[ticket["Method"] == "Pearson"].iloc[0]
+                spearman_row = ticket.loc[ticket["Method"] == "Spearman"].iloc[0]
                 st.markdown(
-                    f"**Technical support tickets:** unadjusted association with churn is "
-                    f"Pearson r = {row['Pearson r']:.2f} and Spearman rho = {row['Spearman rho']:.2f}. "
+                    f"**Technical support tickets:** Pearson r = {pearson_row['Correlation']:.2f}; "
+                    f"Spearman rho = {spearman_row['Correlation']:.2f}. "
                     "Ticket timing must be checked before predictive use."
                 )
 
