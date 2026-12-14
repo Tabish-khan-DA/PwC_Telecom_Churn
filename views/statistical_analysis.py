@@ -108,10 +108,15 @@ def _categorical_results(data):
         table = pd.crosstab(values, data["Churn"])
         if table.shape[0] < 2 or table.shape[1] < 2:
             continue
-        chi2, p_value, dof, expected = stats.chi2_contingency(table, correction=False)
+        chi2, chi2_p, dof, expected = stats.chi2_contingency(table, correction=False)
+        method, statistic, p_value = "Pearson chi-square", chi2, chi2_p
+        if table.shape == (2, 2) and (expected < 5).any():
+            statistic, p_value = stats.fisher_exact(table.to_numpy())
+            method, dof = "Fisher exact", np.nan
         rows.append({
             "Variable": field,
-            "Chi-square": chi2,
+            "Test": method,
+            "Statistic": statistic,
             "df": dof,
             "p-value": p_value,
             "Cramér's V": _cramers_v(table.to_numpy()),
@@ -319,7 +324,7 @@ def render_statistical_analysis():
             display["p-value"] = display["p-value"].map(_safe_p)
             display["FDR-adjusted p"] = display["FDR-adjusted p"].map(_safe_p)
             st.dataframe(
-                display[["Variable", "Chi-square", "df", "Cramér's V", "p-value", "FDR-adjusted p", "Minimum expected", "Customers"]],
+                display[["Variable", "Test", "Statistic", "df", "Cramér's V", "p-value", "FDR-adjusted p", "Minimum expected", "Customers"]],
                 width="stretch", hide_index=True,
             )
             selected = st.selectbox(
@@ -336,12 +341,24 @@ def render_statistical_analysis():
                 Customers=("Churn", "size"),
                 Churned=("Churn", lambda values: values.eq("Yes").sum()),
             ).reset_index()
-            rate_summary["Churn rate (%)"] = rate_summary["Churned"] / rate_summary["Customers"] * 100
+            rate_summary["Churn rate"] = rate_summary["Churned"] / rate_summary["Customers"]
+            z = 1.959963984540054
+            n = rate_summary["Customers"].to_numpy(dtype=float)
+            p = rate_summary["Churn rate"].to_numpy(dtype=float)
+            denominator = 1 + z**2 / n
+            centre = (p + z**2 / (2 * n)) / denominator
+            half = z * np.sqrt((p * (1 - p) / n) + z**2 / (4 * n**2)) / denominator
+            rate_summary["95% CI lower (%)"] = np.maximum(0, centre - half) * 100
+            rate_summary["95% CI upper (%)"] = np.minimum(1, centre + half) * 100
+            rate_summary["Churn rate (%)"] = p * 100
+            rate_summary["CI minus"] = rate_summary["Churn rate (%)"] - rate_summary["95% CI lower (%)"]
+            rate_summary["CI plus"] = rate_summary["95% CI upper (%)"] - rate_summary["Churn rate (%)"]
             rate_summary = rate_summary.sort_values("Churn rate (%)", ascending=False)
             fig = px.bar(
                 rate_summary, x="Churn rate (%)", y=selected, orientation="h",
                 text=rate_summary["Churn rate (%)"].map(lambda value: f"{value:.1f}%"),
-                custom_data=["Churned", "Customers"],
+                custom_data=["Churned", "Customers", "95% CI lower (%)", "95% CI upper (%)"],
+                error_x="CI plus", error_x_minus="CI minus",
                 color_discrete_sequence=[PALETTE["orange"]],
             )
             fig.update_traces(
@@ -357,7 +374,7 @@ def render_statistical_analysis():
                 "Churn rate = churned customers in category / all customers in that category. This is not the category's share of all churned customers.",
                 fig, 370,
             )
-            st.dataframe(rate_summary.rename(columns={selected: "Category"}), width="stretch", hide_index=True)
+            st.dataframe(rate_summary.drop(columns=["Churn rate", "CI minus", "CI plus"]).rename(columns={selected: "Category"}), width="stretch", hide_index=True)
 
     with numeric_tab:
         section_heading(
