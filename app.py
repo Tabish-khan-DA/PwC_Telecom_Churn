@@ -10,6 +10,7 @@ from views.contracts import render_contracts
 from views.financials import render_financials
 from views.churn import render_churn
 from views.statistical_analysis import render_statistical_analysis
+from views.predictive_analysis import render_predictive_analysis
 
 
 # ---------------------------------------------------------
@@ -284,4 +285,4 @@ elif page == "Statistical Analysis":
     render_statistical_analysis()
 
 elif page == "Predictive Analysis":
-    st.info("Predictive Analysis is being prepared.")
+    render_predictive_analysis()
