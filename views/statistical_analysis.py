@@ -293,6 +293,39 @@ def render_statistical_analysis():
                     "Ticket timing must be checked before predictive use."
                 )
 
+        # Carry the notebook's most important adjusted-association interpretation
+        # into the page overview; do not present the unadjusted correlation as causal.
+        monthly_charge = correlations.loc[correlations["Variable"] == "MonthlyCharges"]
+        if not monthly_charge.empty:
+            pearson_charge = monthly_charge.loc[monthly_charge["Method"] == "Pearson", "Correlation"]
+            spearman_charge = monthly_charge.loc[monthly_charge["Method"] == "Spearman", "Correlation"]
+            if not pearson_charge.empty and not spearman_charge.empty:
+                st.markdown(
+                    f"**Monthly charges:** the unadjusted association with churn is "
+                    f"positive (Pearson r = {pearson_charge.iloc[0]:.2f}; "
+                    f"Spearman rho = {spearman_charge.iloc[0]:.2f}). The notebook's "
+                    "staged logistic-regression analysis showed that the MonthlyCharges "
+                    "coefficient changes after adjustment for customer and service "
+                    "characteristics. The unadjusted relationship and adjusted odds ratio "
+                    "answer different questions; this is not evidence that higher prices "
+                    "reduce churn."
+                )
+
+        st.markdown(
+            "**What the broader analysis adds:** the notebook also examines group "
+            "distributions, category-level churn rates with Wilson confidence intervals, "
+            "Welch and Mann–Whitney comparisons with effect sizes, Pearson and Spearman "
+            "relationships, an adjusted logistic model, functional-form and collinearity "
+            "diagnostics, influence/separation screens, and a focused "
+            "MonthlyCharges × streaming-group interaction test."
+        )
+        st.caption(
+            "Interpret these findings as associations in this customer snapshot. "
+            "Support-ticket timing is not established, so ticket counts must not be "
+            "treated as proven pre-churn predictors. TotalCharges is cumulative billing, "
+            "not revenue or profit."
+        )
+
         if not categorical.empty:
             plot_data = categorical.head(10).sort_values("Cramér's V")
             fig = px.bar(
