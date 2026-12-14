@@ -1,0 +1,468 @@
+import numpy as np
+import pandas as pd
+import plotly.express as px
+import plotly.graph_objects as go
+import streamlit as st
+from scipy import stats
+
+from queries.statistical_analysis import get_statistical_records
+from components.charts import section_heading
+from components.kpi_cards import kpi_card
+
+
+CATEGORICAL_FIELDS = [
+    "Contract", "OnlineSecurity", "TechSupport", "InternetService",
+    "PaymentMethod", "OnlineBackup", "DeviceProtection",
+    "StreamingMovies", "StreamingTV", "PaperlessBilling",
+    "Dependents", "SeniorCitizen", "Partner", "MultipleLines",
+    "PhoneService", "gender",
+]
+
+CONTINUOUS_FIELDS = ["tenure", "MonthlyCharges", "TotalCharges"]
+COUNT_FIELDS = ["numAdminTickets", "numTechTickets"]
+PALETTE = {
+    "No": "#6586D8",
+    "Yes": "#DC6B79",
+    "accent": "#6586D8",
+    "purple": "#A58AE4",
+    "green": "#42A783",
+    "orange": "#E58B45",
+}
+
+
+def _fdr_bh(p_values):
+    """Benjamini-Hochberg adjusted p-values, preserving input order."""
+    p = np.asarray(p_values, dtype=float)
+    adjusted = np.full(p.shape, np.nan)
+    valid = np.isfinite(p)
+    values = p[valid]
+    if not len(values):
+        return adjusted
+    order = np.argsort(values)
+    ranked = values[order]
+    corrected = ranked * len(ranked) / np.arange(1, len(ranked) + 1)
+    corrected = np.minimum.accumulate(corrected[::-1])[::-1]
+    restored = np.empty_like(corrected)
+    restored[order] = np.minimum(corrected, 1.0)
+    adjusted[valid] = restored
+    return adjusted
+
+
+def _cramers_v(table):
+    """Bias-corrected Cramér's V for a contingency table."""
+    values = np.asarray(table, dtype=float)
+    n = values.sum()
+    rows, cols = values.shape
+    if n <= 1 or min(rows, cols) < 2:
+        return np.nan
+    chi2 = stats.chi2_contingency(values, correction=False)[0]
+    phi2 = chi2 / n
+    phi2_corrected = max(0, phi2 - ((cols - 1) * (rows - 1)) / (n - 1))
+    rows_corrected = rows - ((rows - 1) ** 2) / (n - 1)
+    cols_corrected = cols - ((cols - 1) ** 2) / (n - 1)
+    denominator = min(cols_corrected - 1, rows_corrected - 1)
+    return np.sqrt(phi2_corrected / denominator) if denominator > 0 else np.nan
+
+
+def _safe_p(value):
+    if not np.isfinite(value):
+        return "—"
+    if value < 0.001:
+        return f"{value:.2e}"
+    return f"{value:.4f}"
+
+
+def _panel(title, caption, figure, height=360):
+    with st.container(border=True):
+        section_heading(title, caption)
+        figure.update_layout(
+            height=height,
+            margin=dict(l=15, r=25, t=20, b=45),
+            paper_bgcolor="rgba(0,0,0,0)",
+            plot_bgcolor="rgba(0,0,0,0)",
+            font=dict(family="Inter", size=11),
+        )
+        st.plotly_chart(figure, width="stretch")
+
+
+def _prepare_data():
+    data = get_statistical_records().copy()
+    if data.empty:
+        return data
+
+    data = data[data["Churn"].isin(["Yes", "No"])].copy()
+    for column in CONTINUOUS_FIELDS + COUNT_FIELDS:
+        data[column] = pd.to_numeric(data[column], errors="coerce")
+    data["Churn_binary"] = data["Churn"].map({"No": 0, "Yes": 1})
+    data["SeniorCitizen"] = data["SeniorCitizen"].replace({
+        0: "Non-senior citizens", 1: "Senior citizens",
+        "0": "Non-senior citizens", "1": "Senior citizens",
+    })
+    return data
+
+
+def _categorical_results(data):
+    rows = []
+    for field in CATEGORICAL_FIELDS:
+        values = data[field].astype("object").where(data[field].notna(), "[Missing]")
+        table = pd.crosstab(values, data["Churn"])
+        if table.shape[0] < 2 or table.shape[1] < 2:
+            continue
+        chi2, p_value, dof, expected = stats.chi2_contingency(table, correction=False)
+        rows.append({
+            "Variable": field,
+            "Chi-square": chi2,
+            "df": dof,
+            "p-value": p_value,
+            "Cramér's V": _cramers_v(table.to_numpy()),
+            "Minimum expected": expected.min(),
+            "Customers": int(table.to_numpy().sum()),
+        })
+    result = pd.DataFrame(rows)
+    if not result.empty:
+        result["FDR-adjusted p"] = _fdr_bh(result["p-value"])
+        result = result.sort_values("Cramér's V", ascending=False)
+    return result
+
+
+def _continuous_results(data, fields):
+    rows = []
+    for field in fields:
+        churned = data.loc[data["Churn"] == "Yes", field].dropna().to_numpy(dtype=float)
+        retained = data.loc[data["Churn"] == "No", field].dropna().to_numpy(dtype=float)
+        if len(churned) < 2 or len(retained) < 2:
+            continue
+
+        welch = stats.ttest_ind(churned, retained, equal_var=False)
+        mann_whitney = stats.mannwhitneyu(
+            churned, retained, alternative="two-sided", method="auto"
+        )
+        variance_yes = np.var(churned, ddof=1)
+        variance_no = np.var(retained, ddof=1)
+        standard_error = np.sqrt(variance_yes / len(churned) + variance_no / len(retained))
+        degrees = (variance_yes / len(churned) + variance_no / len(retained)) ** 2 / (
+            (variance_yes / len(churned)) ** 2 / (len(churned) - 1)
+            + (variance_no / len(retained)) ** 2 / (len(retained) - 1)
+        )
+        critical = stats.t.ppf(0.975, degrees)
+        difference = churned.mean() - retained.mean()
+        ci_low = difference - critical * standard_error
+        ci_high = difference + critical * standard_error
+        pooled_sd = np.sqrt(
+            ((len(churned) - 1) * variance_yes + (len(retained) - 1) * variance_no)
+            / (len(churned) + len(retained) - 2)
+        )
+        hedges_g = difference / pooled_sd if pooled_sd else 0.0
+        hedges_g *= 1 - (3 / (4 * (len(churned) + len(retained)) - 9))
+        rank_biserial = 2 * mann_whitney.statistic / (
+            len(churned) * len(retained)
+        ) - 1
+
+        rows.append({
+            "Variable": field,
+            "Churned n": len(churned),
+            "Retained n": len(retained),
+            "Churned mean": churned.mean(),
+            "Retained mean": retained.mean(),
+            "Mean difference (Yes - No)": difference,
+            "95% CI lower": ci_low,
+            "95% CI upper": ci_high,
+            "Hedges' g": hedges_g,
+            "Welch p": welch.pvalue,
+            "Mann–Whitney p": mann_whitney.pvalue,
+            "Rank-biserial": rank_biserial,
+            "Churned median": np.median(churned),
+            "Retained median": np.median(retained),
+        })
+    result = pd.DataFrame(rows)
+    if not result.empty:
+        result["Welch FDR p"] = _fdr_bh(result["Welch p"])
+        result["Mann–Whitney FDR p"] = _fdr_bh(result["Mann–Whitney p"])
+    return result
+
+
+def _correlation_results(data):
+    fields = CONTINUOUS_FIELDS + COUNT_FIELDS
+    rows = []
+    for field in fields:
+        pair = data[[field, "Churn_binary"]].dropna()
+        if len(pair) < 3 or pair[field].nunique() < 2:
+            continue
+        pearson = stats.pearsonr(pair[field], pair["Churn_binary"])
+        spearman = stats.spearmanr(pair[field], pair["Churn_binary"])
+        rows.append({
+            "Variable": field,
+            "Pearson r": pearson.statistic,
+            "Spearman rho": spearman.statistic,
+            "Customers": len(pair),
+        })
+    return pd.DataFrame(rows)
+
+
+def render_statistical_analysis():
+    data = _prepare_data()
+    if data.empty:
+        st.warning("No valid customer records were returned for statistical analysis.")
+        return
+
+    total = len(data)
+    churned_n = int(data["Churn"].eq("Yes").sum())
+    retained_n = int(data["Churn"].eq("No").sum())
+    churn_rate = churned_n / total * 100 if total else 0
+
+    categorical = _categorical_results(data)
+    continuous = _continuous_results(data, CONTINUOUS_FIELDS)
+    counts = _continuous_results(data, COUNT_FIELDS)
+    correlations = _correlation_results(data)
+
+    section_heading(
+        "Statistical Evidence",
+        "Population-level tests of association and group differences. All results use the full customer population, not a retained-only or churned-only subset.",
+    )
+
+    cards = [
+        ("Customers analysed", f"{total:,}", "Valid churn outcomes", "♙", "#4F78D1", "#EAF0FF"),
+        ("Churned customers", f"{churned_n:,}", "Churn = Yes", "↘", "#DC6B79", "#FCECEF"),
+        ("Retained customers", f"{retained_n:,}", "Churn = No", "✓", "#42A783", "#E7F6EF"),
+        ("Observed churn rate", f"{churn_rate:.1f}%", "Churned / all customers", "◈", "#E58B45", "#FFF1E4"),
+    ]
+    columns = st.columns(4)
+    for column, card in zip(columns, cards):
+        with column:
+            kpi_card(*card)
+
+    st.markdown("")
+    categorical_count = int(
+        (categorical["FDR-adjusted p"] < 0.05).sum()
+    ) if not categorical.empty else 0
+    continuous_count = int(
+        (continuous["Welch FDR p"] < 0.05).sum()
+    ) if not continuous.empty else 0
+    count_significant = int(
+        (counts["Mann–Whitney FDR p"] < 0.05).sum()
+    ) if not counts.empty else 0
+
+    summary_cols = st.columns(3)
+    summary_cols[0].metric("Categorical associations", f"{categorical_count}/{len(categorical)}", "FDR-adjusted p < 0.05")
+    summary_cols[1].metric("Continuous differences", f"{continuous_count}/{len(continuous)}", "Welch FDR p < 0.05")
+    summary_cols[2].metric("Support-ticket differences", f"{count_significant}/{len(counts)}", "Mann–Whitney FDR p < 0.05")
+
+    overview_tab, categorical_tab, numeric_tab, correlation_tab, methods_tab = st.tabs([
+        "Overview", "Categorical associations", "Numeric & support", "Correlations", "Methods & limitations"
+    ])
+
+    with overview_tab:
+        section_heading(
+            "What stands out",
+            "A concise reading of the inferential results. Statistical significance is considered alongside effect size.",
+        )
+        if not categorical.empty:
+            strongest = categorical.iloc[0]
+            st.markdown(
+                f"**Largest categorical association:** {strongest['Variable']} "
+                f"(Cramér's V = {strongest['Cramér\'s V']:.3f}; "
+                f"FDR-adjusted p = {_safe_p(strongest['FDR-adjusted p'])})."
+            )
+        if not continuous.empty:
+            tenure = continuous.loc[continuous["Variable"] == "tenure"]
+            if not tenure.empty:
+                row = tenure.iloc[0]
+                direction = "lower" if row["Mean difference (Yes - No)"] < 0 else "higher"
+                st.markdown(
+                    f"**Tenure:** churned customers have a {direction} mean tenure than retained customers "
+                    f"(mean difference = {row['Mean difference (Yes - No)']:.2f} months; "
+                    f"95% CI {row['95% CI lower']:.2f} to {row['95% CI upper']:.2f})."
+                )
+        if not correlations.empty:
+            ticket = correlations.loc[correlations["Variable"] == "numTechTickets"]
+            if not ticket.empty:
+                row = ticket.iloc[0]
+                st.markdown(
+                    f"**Technical support tickets:** unadjusted association with churn is "
+                    f"Pearson r = {row['Pearson r']:.2f} and Spearman rho = {row['Spearman rho']:.2f}. "
+                    "Ticket timing must be checked before predictive use."
+                )
+
+        if not categorical.empty:
+            plot_data = categorical.head(10).sort_values("Cramér's V")
+            fig = px.bar(
+                plot_data, x="Cramér's V", y="Variable", orientation="h",
+                text=plot_data["Cramér's V"].map(lambda value: f"{value:.3f}"),
+                color_discrete_sequence=[PALETTE["accent"]],
+            )
+            fig.update_traces(textposition="outside", cliponaxis=False)
+            fig.update_layout(xaxis_title="Bias-corrected Cramér's V", yaxis_title=None, showlegend=False)
+            _panel(
+                "Largest categorical effect sizes",
+                "Ranks the strength of association, not the direction of churn. Category-level rates are available in the next tab.",
+                fig, 390,
+            )
+
+        st.info(
+            "These are observational associations. They do not establish why customers churned or prove that changing a feature would change churn."
+        )
+
+    with categorical_tab:
+        section_heading(
+            "Categorical predictors vs churn",
+            "Pearson chi-square tests assess whether category distributions differ between churn outcomes. Cramér's V describes association magnitude.",
+        )
+        if categorical.empty:
+            st.info("No categorical tests could be calculated.")
+        else:
+            display = categorical.copy()
+            display["p-value"] = display["p-value"].map(_safe_p)
+            display["FDR-adjusted p"] = display["FDR-adjusted p"].map(_safe_p)
+            st.dataframe(
+                display[["Variable", "Chi-square", "df", "Cramér's V", "p-value", "FDR-adjusted p", "Minimum expected", "Customers"]],
+                width="stretch", hide_index=True,
+            )
+            selected = st.selectbox(
+                "Inspect churn rates by category",
+                CATEGORICAL_FIELDS,
+                index=CATEGORICAL_FIELDS.index("Contract"),
+                key="stat_cat_field",
+            )
+            rate_data = data[[selected, "Churn"]].copy()
+            rate_data[selected] = rate_data[selected].astype("object").where(
+                rate_data[selected].notna(), "[Missing]"
+            )
+            rate_summary = rate_data.groupby(selected, dropna=False).agg(
+                Customers=("Churn", "size"),
+                Churned=("Churn", lambda values: values.eq("Yes").sum()),
+            ).reset_index()
+            rate_summary["Churn rate (%)"] = rate_summary["Churned"] / rate_summary["Customers"] * 100
+            rate_summary = rate_summary.sort_values("Churn rate (%)", ascending=False)
+            fig = px.bar(
+                rate_summary, x="Churn rate (%)", y=selected, orientation="h",
+                text=rate_summary["Churn rate (%)"].map(lambda value: f"{value:.1f}%"),
+                custom_data=["Churned", "Customers"],
+                color_discrete_sequence=[PALETTE["orange"]],
+            )
+            fig.update_traces(
+                textposition="outside", cliponaxis=False,
+                hovertemplate=(
+                    "Category: %{y}<br>Churn rate: %{x:.2f}%<br>"
+                    "Churned: %{customdata[0]:,}<br>Total in category: %{customdata[1]:,}<extra></extra>"
+                ),
+            )
+            fig.update_layout(xaxis_title="Churn rate (%)", yaxis_title=None, showlegend=False)
+            _panel(
+                f"Churn rate by {selected}",
+                "Churn rate = churned customers in category / all customers in that category. This is not the category's share of all churned customers.",
+                fig, 370,
+            )
+            st.dataframe(rate_summary.rename(columns={selected: "Category"}), width="stretch", hide_index=True)
+
+    with numeric_tab:
+        section_heading(
+            "Continuous variables: churned vs retained",
+            "Welch's t-test compares means without assuming equal variances. Mann–Whitney U provides a complementary rank-based comparison.",
+        )
+        if not continuous.empty:
+            chart_data = continuous.melt(
+                id_vars="Variable",
+                value_vars=["Churned mean", "Retained mean"],
+                var_name="Customer group", value_name="Mean",
+            )
+            fig = px.bar(
+                chart_data, x="Variable", y="Mean", color="Customer group", barmode="group",
+                color_discrete_map={"Churned mean": PALETTE["Yes"], "Retained mean": PALETTE["No"]},
+            )
+            _panel("Mean comparison", "Mean values are shown in the original units: months for tenure and currency units for charges.", fig, 350)
+            display = continuous.copy()
+            for col in ["Welch p", "Welch FDR p", "Mann–Whitney p", "Mann–Whitney FDR p"]:
+                display[col] = display[col].map(_safe_p)
+            st.dataframe(
+                display[[
+                    "Variable", "Churned n", "Retained n", "Churned mean", "Retained mean",
+                    "Mean difference (Yes - No)", "95% CI lower", "95% CI upper",
+                    "Hedges' g", "Welch p", "Welch FDR p", "Mann–Whitney p",
+                    "Mann–Whitney FDR p", "Churned median", "Retained median",
+                ]],
+                width="stretch", hide_index=True,
+            )
+
+        section_heading(
+            "Support-ticket counts",
+            "Ticket counts are zero-heavy. Compare the full distributions; equal medians do not mean the groups have identical ticket patterns.",
+        )
+        if not counts.empty:
+            count_display = counts.copy()
+            for col in ["Welch p", "Welch FDR p", "Mann–Whitney p", "Mann–Whitney FDR p"]:
+                count_display[col] = count_display[col].map(_safe_p)
+            st.dataframe(
+                count_display[[
+                    "Variable", "Churned n", "Retained n", "Churned mean", "Retained mean",
+                    "Churned median", "Retained median", "Mean difference (Yes - No)",
+                    "Welch FDR p", "Mann–Whitney FDR p", "Rank-biserial",
+                ]],
+                width="stretch", hide_index=True,
+            )
+            count_field = st.selectbox("View ticket-count distribution", COUNT_FIELDS, key="stat_count_field")
+            plot_data = data[["Churn", count_field]].dropna()
+            fig = px.histogram(
+                plot_data, x=count_field, color="Churn", barmode="overlay",
+                histnorm="probability", opacity=0.65,
+                color_discrete_map={"No": PALETTE["No"], "Yes": PALETTE["Yes"]},
+            )
+            fig.update_layout(xaxis_title=count_field, yaxis_title="Proportion within group")
+            _panel(
+                f"{count_field}: distribution by churn outcome",
+                "Overlaid proportions compare distribution shape while accounting for the different group sizes.",
+                fig, 350,
+            )
+
+    with correlation_tab:
+        section_heading(
+            "Numerical relationships with churn",
+            "Pearson captures linear association; Spearman captures monotonic rank association. Churn is coded No = 0 and Yes = 1.",
+        )
+        if not correlations.empty:
+            corr_plot = correlations.melt(
+                id_vars=["Variable", "Customers"],
+                value_vars=["Pearson r", "Spearman rho"],
+                var_name="Method", value_name="Correlation",
+            )
+            fig = px.bar(
+                corr_plot, x="Correlation", y="Variable", color="Method",
+                barmode="group", orientation="h",
+                color_discrete_map={"Pearson r": PALETTE["accent"], "Spearman rho": PALETTE["purple"]},
+            )
+            fig.update_layout(xaxis_title="Correlation with churn", yaxis_title=None, xaxis=dict(range=[-1, 1]))
+            _panel("Correlation with churn", "These are unadjusted associations, not causal effects or model coefficients.", fig, 360)
+            st.dataframe(correlations, width="stretch", hide_index=True)
+
+        matrix_fields = CONTINUOUS_FIELDS + COUNT_FIELDS
+        matrix = data[matrix_fields].corr(method="spearman")
+        heatmap = go.Figure(data=go.Heatmap(
+            z=matrix.to_numpy(), x=matrix.columns, y=matrix.index,
+            zmin=-1, zmax=1, colorscale="RdBu", reversescale=True,
+            text=np.round(matrix.to_numpy(), 2), texttemplate="%{text}",
+            hovertemplate="%{y} vs %{x}: %{z:.2f}<extra></extra>",
+        ))
+        heatmap.update_layout(title="Spearman correlation among numeric predictors")
+        _panel(
+            "Predictor-to-predictor correlation",
+            "Use this to identify overlapping information between numerical features. Correlation does not by itself establish harmful multicollinearity.",
+            heatmap, 430,
+        )
+
+    with methods_tab:
+        section_heading("Methods and interpretation", "The page uses the same analysis principles documented in the statistical notebook.")
+        st.markdown(
+            """
+            - **Population:** all customers with a valid Yes/No churn outcome.
+            - **Categorical fields:** Pearson chi-square test; bias-corrected Cramér's V; Benjamini–Hochberg false-discovery-rate adjustment across categorical tests.
+            - **Continuous fields:** Welch independent-samples t-test for mean differences and Mann–Whitney U as a complementary rank-based test. Hedges' g and rank-biserial correlation describe effect magnitude.
+            - **Count fields:** the same group comparisons are shown, but ticket distributions are treated as zero-heavy and right-skewed.
+            - **Correlations:** Pearson and Spearman are both reported. Churn is coded No = 0 and Yes = 1.
+            - **Confidence interval:** the 95% interval shown for continuous fields is a Welch confidence interval for the mean difference (churned minus retained).
+            """
+        )
+        st.warning(
+            "**Important limitations:** Statistical association is not causation. P-values do not measure effect size or business importance. The dataset is a customer snapshot and does not provide reliable event timestamps for support tickets; confirm that ticket information was available before the prediction point before using it in a predictive model. TotalCharges is cumulative recorded billing, not monthly revenue, profit or verified cash collection."
+        )
+        st.caption(
+            "FDR correction controls the expected proportion of false discoveries within each displayed test family. It does not remove confounding or correct for every possible analytical decision."
+        )
