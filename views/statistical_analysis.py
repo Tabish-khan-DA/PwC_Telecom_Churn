@@ -258,10 +258,11 @@ def render_statistical_analysis():
         )
         if not categorical.empty:
             strongest = categorical.iloc[0]
+            strongest_effect = strongest["Cramér's V"]
+            strongest_p = _safe_p(strongest["FDR-adjusted p"])
             st.markdown(
                 f"**Largest categorical association:** {strongest['Variable']} "
-                f"(Cramér's V = {strongest['Cramér\'s V']:.3f}; "
-                f"FDR-adjusted p = {_safe_p(strongest['FDR-adjusted p'])})."
+                f"(Cramér's V = {strongest_effect:.3f}; FDR-adjusted p = {strongest_p})."
             )
         if not continuous.empty:
             tenure = continuous.loc[continuous["Variable"] == "tenure"]
