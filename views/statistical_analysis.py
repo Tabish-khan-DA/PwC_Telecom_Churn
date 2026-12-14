@@ -182,21 +182,24 @@ def _continuous_results(data, fields):
 
 
 def _correlation_results(data):
-    fields = CONTINUOUS_FIELDS + COUNT_FIELDS
     rows = []
-    for field in fields:
+    for field in CONTINUOUS_FIELDS + COUNT_FIELDS:
         pair = data[[field, "Churn_binary"]].dropna()
         if len(pair) < 3 or pair[field].nunique() < 2:
             continue
         pearson = stats.pearsonr(pair[field], pair["Churn_binary"])
         spearman = stats.spearmanr(pair[field], pair["Churn_binary"])
-        rows.append({
-            "Variable": field,
-            "Pearson r": pearson.statistic,
-            "Spearman rho": spearman.statistic,
-            "Customers": len(pair),
-        })
-    return pd.DataFrame(rows)
+        rows.extend([
+            {"Variable": field, "Method": "Pearson", "Correlation": pearson.statistic, "p-value": pearson.pvalue, "Customers": len(pair)},
+            {"Variable": field, "Method": "Spearman", "Correlation": spearman.statistic, "p-value": spearman.pvalue, "Customers": len(pair)},
+        ])
+    result = pd.DataFrame(rows)
+    if not result.empty:
+        result["FDR-adjusted p"] = np.nan
+        for method in ["Pearson", "Spearman"]:
+            mask = result["Method"].eq(method)
+            result.loc[mask, "FDR-adjusted p"] = _fdr_bh(result.loc[mask, "p-value"])
+    return result
 
 
 def render_statistical_analysis():
@@ -420,19 +423,17 @@ def render_statistical_analysis():
             "Pearson captures linear association; Spearman captures monotonic rank association. Churn is coded No = 0 and Yes = 1.",
         )
         if not correlations.empty:
-            corr_plot = correlations.melt(
-                id_vars=["Variable", "Customers"],
-                value_vars=["Pearson r", "Spearman rho"],
-                var_name="Method", value_name="Correlation",
-            )
             fig = px.bar(
-                corr_plot, x="Correlation", y="Variable", color="Method",
+                correlations, x="Correlation", y="Variable", color="Method",
                 barmode="group", orientation="h",
-                color_discrete_map={"Pearson r": PALETTE["accent"], "Spearman rho": PALETTE["purple"]},
+                color_discrete_map={"Pearson": PALETTE["accent"], "Spearman": PALETTE["purple"]},
             )
             fig.update_layout(xaxis_title="Correlation with churn", yaxis_title=None, xaxis=dict(range=[-1, 1]))
-            _panel("Correlation with churn", "These are unadjusted associations, not causal effects or model coefficients.", fig, 360)
-            st.dataframe(correlations, width="stretch", hide_index=True)
+            _panel("Correlation with churn", "Unadjusted Pearson and Spearman associations.", fig, 360)
+            display = correlations.copy()
+            display["p-value"] = display["p-value"].map(_safe_p)
+            display["FDR-adjusted p"] = display["FDR-adjusted p"].map(_safe_p)
+            st.dataframe(display, width="stretch", hide_index=True)
 
         matrix_fields = CONTINUOUS_FIELDS + COUNT_FIELDS
         matrix = data[matrix_fields].corr(method="spearman")
@@ -456,26 +457,35 @@ def render_statistical_analysis():
             "Logistic regression estimates the relationship with churn while accounting for the other included variables. Odds ratios are adjusted, not causal effects.",
         )
         model_fields = [
-            "tenure", "MonthlyCharges", "Contract", "InternetService",
-            "OnlineSecurity", "TechSupport", "PaymentMethod",
-            "OnlineBackup", "DeviceProtection", "PaperlessBilling",
-            "SeniorCitizen", "Partner", "Dependents", "gender",
-            "PhoneService", "MultipleLines", "StreamingTV", "StreamingMovies",
+            "tenure", "MonthlyCharges", "gender", "SeniorCitizen", "Partner",
+            "Dependents", "MultipleLines", "InternetService", "OnlineSecurity",
+            "OnlineBackup", "DeviceProtection", "TechSupport", "StreamingTV",
+            "StreamingMovies", "Contract", "PaperlessBilling", "PaymentMethod",
         ]
-        model_data = data[["Churn"] + model_fields].dropna().copy()
+        model_data = data[["Churn"] + model_fields].copy()
+        model_data["Churn_binary"] = model_data["Churn"].map({"No": 0, "Yes": 1})
+        model_data["MultipleLines"] = model_data["MultipleLines"].replace({"No phone service": "No"})
+        for field in ["OnlineSecurity", "OnlineBackup", "DeviceProtection", "TechSupport", "StreamingTV", "StreamingMovies"]:
+            model_data[field] = model_data[field].replace({"No internet service": "No"})
+        model_data = model_data.dropna().copy()
         try:
             import statsmodels.formula.api as smf
+            from patsy import dmatrices, bs
+            from statsmodels.stats.outliers_influence import variance_inflation_factor
+            from scipy.stats import chi2
             formula_terms = [
-                "tenure", "MonthlyCharges", "C(Contract)", "C(InternetService)",
-                "C(OnlineSecurity)", "C(TechSupport)", "C(PaymentMethod)",
-                "C(OnlineBackup)", "C(DeviceProtection)", "C(PaperlessBilling)",
-                "C(SeniorCitizen)", "C(Partner)", "C(Dependents)", "C(gender)",
-                "C(PhoneService)", "C(MultipleLines)", "C(StreamingTV)", "C(StreamingMovies)",
+                "tenure", "MonthlyCharges", "C(gender)", "C(SeniorCitizen)",
+                "C(Partner)", "C(Dependents)", "C(MultipleLines)",
+                "C(InternetService)", "C(OnlineSecurity)", "C(OnlineBackup)",
+                "C(DeviceProtection)", "C(TechSupport)", "C(StreamingTV)",
+                "C(StreamingMovies)", "C(Contract)", "C(PaperlessBilling)",
+                "C(PaymentMethod)",
             ]
             formula = "Churn_binary ~ " + " + ".join(formula_terms)
-            model_fit = smf.logit(formula, data=model_data.assign(
-                Churn_binary=model_data["Churn"].map({"No": 0, "Yes": 1})
-            )).fit(disp=False, maxiter=200)
+            _, x_design = dmatrices(formula, data=model_data, return_type="dataframe")
+            if np.linalg.matrix_rank(x_design.to_numpy()) < x_design.shape[1]:
+                raise ValueError("The adjusted-model design matrix is rank-deficient.")
+            model_fit = smf.logit(formula, data=model_data).fit(method="lbfgs", disp=False, maxiter=1000)
             params = model_fit.params
             confidence = model_fit.conf_int()
             odds = pd.DataFrame({
@@ -487,13 +497,84 @@ def render_statistical_analysis():
             })
             odds = odds[odds["Term"] != "Intercept"].sort_values("p-value")
             odds["p-value"] = odds["p-value"].map(_safe_p)
-            st.metric("Customers in adjusted model", f"{len(model_data):,}")
-            st.metric("Model pseudo R² (McFadden)", f"{model_fit.prsquared:.3f}")
-            st.caption("Odds ratios above 1 indicate higher adjusted odds of churn; below 1 indicate lower adjusted odds. Categorical terms are compared with their reference category. Numeric terms are per one-unit increase.")
+            metric_cols = st.columns(3)
+            metric_cols[0].metric("Complete-case customers", f"{int(model_fit.nobs):,}")
+            metric_cols[1].metric("McFadden pseudo R²", f"{model_fit.prsquared:.3f}")
+            metric_cols[2].metric("Converged", "Yes" if model_fit.mle_retvals.get("converged", False) else "No")
+            st.caption("Adjusted odds ratios; numeric terms are per one-unit increase and categorical terms compare with their reference category.")
             st.dataframe(odds, width="stretch", hide_index=True)
-            st.warning(
-                "This model excludes customerID, cumulative TotalCharges (strongly overlaps with tenure and MonthlyCharges), and ticket counts (their timing is not established). Check convergence and sparse categories before treating estimates as stable. Odds ratios are associations, not causal effects."
-            )
+
+            st.markdown("**Functional-form checks**")
+            spline_rows = []
+            for variable in ["tenure", "MonthlyCharges"]:
+                spline_terms = [f"bs({term}, df=4, degree=3, include_intercept=False)" if term == variable else term for term in formula_terms]
+                spline_formula = "Churn_binary ~ " + " + ".join(spline_terms)
+                spline_fit = smf.logit(spline_formula, data=model_data).fit(method="lbfgs", disp=False, maxiter=1000)
+                lr = max(0.0, 2 * (spline_fit.llf - model_fit.llf))
+                df_delta = len(spline_fit.params) - len(model_fit.params)
+                spline_rows.append({"Variable": variable, "LR statistic": lr, "df difference": df_delta, "Non-linearity p": chi2.sf(lr, df_delta) if df_delta > 0 else np.nan, "Converged": bool(spline_fit.mle_retvals.get("converged", False))})
+            spline_display = pd.DataFrame(spline_rows)
+            spline_display["Non-linearity p"] = spline_display["Non-linearity p"].map(_safe_p)
+            st.dataframe(spline_display, width="stretch", hide_index=True)
+
+            vif_rows = [{"Term": term, "VIF": variance_inflation_factor(x_design.to_numpy(), idx)} for idx, term in enumerate(x_design.columns) if term != "Intercept"]
+            vif_table = pd.DataFrame(vif_rows).sort_values("VIF", ascending=False)
+            with st.expander("Variance inflation factors"):
+                st.dataframe(vif_table.round(2), width="stretch", hide_index=True)
+
+            st.markdown("**MonthlyCharges sensitivity (same complete-case customers)**")
+            staged = [
+                ("MonthlyCharges only", "Churn_binary ~ MonthlyCharges"),
+                ("Add tenure", "Churn_binary ~ MonthlyCharges + tenure"),
+                ("Add contract and internet", "Churn_binary ~ MonthlyCharges + tenure + C(Contract) + C(InternetService)"),
+                ("Full adjusted model", formula),
+            ]
+            rows = []
+            for name, staged_formula in staged:
+                fit = smf.logit(staged_formula, data=model_data).fit(method="lbfgs", disp=False, maxiter=1000)
+                coef = fit.params["MonthlyCharges"]
+                low, high = fit.conf_int().loc["MonthlyCharges"]
+                rows.append({"Model": name, "OR per $10": np.exp(coef * 10), "95% CI lower": np.exp(low * 10), "95% CI upper": np.exp(high * 10), "p-value": _safe_p(fit.pvalues["MonthlyCharges"]), "Converged": bool(fit.mle_retvals.get("converged", False))})
+            st.dataframe(pd.DataFrame(rows), width="stretch", hide_index=True)
+
+            st.markdown("**MonthlyCharges × streaming-group interaction**")
+            interaction_data = model_data.copy()
+            interaction_data["streaming_group"] = np.select([
+                interaction_data["StreamingTV"].eq("Yes") & interaction_data["StreamingMovies"].eq("Yes"),
+                interaction_data["StreamingTV"].eq("Yes") & interaction_data["StreamingMovies"].eq("No"),
+                interaction_data["StreamingTV"].eq("No") & interaction_data["StreamingMovies"].eq("Yes"),
+            ], ["Both", "TV only", "Movies only"], default="Neither")
+            covariates = ["tenure", "C(Contract)", "C(InternetService)", "C(gender)", "C(SeniorCitizen)", "C(Partner)", "C(Dependents)"]
+            main_formula = "Churn_binary ~ MonthlyCharges + C(streaming_group) + " + " + ".join(covariates)
+            interaction_formula = main_formula + " + MonthlyCharges:C(streaming_group)"
+            main_fit = smf.logit(main_formula, data=interaction_data).fit(method="lbfgs", disp=False, maxiter=1000)
+            interaction_fit = smf.logit(interaction_formula, data=interaction_data).fit(method="lbfgs", disp=False, maxiter=1000)
+            lr_stat = max(0.0, 2 * (interaction_fit.llf - main_fit.llf))
+            df_diff = len(interaction_fit.params) - len(main_fit.params)
+            interaction_p = chi2.sf(lr_stat, df_diff) if df_diff > 0 else np.nan
+            cols = st.columns(4)
+            cols[0].metric("LR statistic", f"{lr_stat:.3f}")
+            cols[1].metric("df", str(df_diff))
+            cols[2].metric("Interaction p-value", _safe_p(interaction_p))
+            cols[3].metric("Customers", f"{int(interaction_fit.nobs):,}")
+            summary = interaction_data.groupby("streaming_group")["Churn_binary"].agg(Customers="size", Churned="sum", Churn_rate="mean").reset_index()
+            summary["Churn rate (%)"] = summary["Churn_rate"] * 100
+            st.dataframe(summary.drop(columns="Churn_rate"), width="stretch", hide_index=True)
+            st.caption("The LR test compares a common MonthlyCharges slope with group-specific slopes. A non-significant result does not prove identical slopes. 'Neither' includes No internet service customers under the notebook's recoding.")
+
+            try:
+                influence = model_fit.get_influence()
+                influence_table = influence.summary_frame()
+                n_obs, n_params = int(model_fit.nobs), len(model_fit.params)
+                cook_cutoff, leverage_cutoff = 4 / n_obs, 2 * n_params / n_obs
+                st.caption(f"Influence screens: Cook's distance above 4/n = {int((influence_table['cooks_d'] > cook_cutoff).sum())}; leverage above 2p/n = {int((influence_table['hat_diag'] > leverage_cutoff).sum())}. These are review flags, not deletion rules.")
+            except (AttributeError, NotImplementedError, KeyError):
+                st.caption("Influence statistics are unavailable in this statsmodels version.")
+
+            fitted_prob = model_fit.predict(model_data)
+            st.caption(f"Extreme fitted probabilities: below 0.001 = {int((fitted_prob < 0.001).sum())}; above 0.999 = {int((fitted_prob > 0.999).sum())}. This is a separation warning screen.")
+
+            st.warning("This inferential model excludes customerID, TotalCharges and ticket counts. Structural recoding combines No phone service with No and No internet service with No for add-ons. These are adjusted associations, not causal effects.")
         except ImportError:
             st.error("The adjusted model requires statsmodels. Install it in the project environment before using this tab.")
         except Exception as exc:
