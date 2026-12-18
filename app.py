@@ -56,6 +56,41 @@ st.markdown(
         padding-top: 1.5rem;
     }
 
+    /* Replace Streamlit's double-chevron sidebar toggle with a hamburger. */
+    [data-testid="stSidebarCollapseButton"],
+    [data-testid="stSidebarCollapsedControl"] {
+        width: 42px !important;
+        height: 42px !important;
+        min-width: 42px !important;
+        border-radius: 10px !important;
+        background: #F4F5F7 !important;
+        border: 1px solid #E7E8EC !important;
+        color: #333333 !important;
+    }
+
+    [data-testid="stSidebarCollapseButton"] svg,
+    [data-testid="stSidebarCollapsedControl"] svg {
+        display: none !important;
+    }
+
+    [data-testid="stSidebarCollapseButton"]::after,
+    [data-testid="stSidebarCollapsedControl"]::after {
+        content: "☰";
+        display: block;
+        color: #333333;
+        font-family: Arial, sans-serif;
+        font-size: 23px;
+        font-weight: 600;
+        line-height: 1;
+        text-align: center;
+    }
+
+    [data-testid="stSidebarCollapseButton"]:hover,
+    [data-testid="stSidebarCollapsedControl"]:hover {
+        background: #E9EAED !important;
+        border-color: #D5D7DC !important;
+    }
+
     .brand {
         padding: 8px 8px 24px 8px;
         border-bottom: 1px solid #ECEBF2;
