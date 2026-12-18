@@ -15,7 +15,7 @@ Explore a telecom customer dataset, understand how customer and service characte
 3. **Statistical analysis** — assess categorical associations, numerical group differences, count variables, correlations, adjusted associations, effect sizes, uncertainty and multiple-testing corrections.
 4. **Predictive modelling** — compare a Dummy baseline, Logistic Regression, CatBoost and XGBoost where installed; use a stratified train/test split and cross-validation on training data; tune the selected model using Average Precision.
 5. **Model evaluation** — review ROC-AUC, Average Precision, precision, recall, F1, balanced accuracy, confusion matrix and permutation importance.
-6. **Sensitivity and diagnostic analysis** — compare ticket-count and TotalCharges feature sets, inspect false positives/false negatives, examine threshold trade-offs and assess probability calibration.
+6. **Model validation and experiments (Notebook 05)** — load the saved baseline without retraining it; verify the original split and predictions; inspect false positives/false negatives, tenure and contract segments, threshold trade-offs and probability calibration; fit only the additional ticket-count and TotalCharges experiments.
 7. **Interactive application** — Streamlit loads the exported CatBoost model and metadata. It does not train a model when the dashboard is opened.
 
 ## Key modelling decisions
@@ -94,14 +94,23 @@ Run the Streamlit app:
 streamlit run app.py
 ```
 
-## Rebuild the predictive model
+## Predictive modelling workflow
+
+### Rebuild the baseline model (only when needed)
 
 1. Open `notebooks/04_predictive_analysis.ipynb`.
-2. Run all cells from top to bottom.
-3. Review the cross-validation comparison and held-out test metrics.
-4. Review the sensitivity experiments and diagnostics in Section 16.
-5. Confirm that the native CatBoost model and manifest are saved under `models/`.
-6. Restart or refresh Streamlit. The app reads the exported artifacts and does not train the model itself.
+2. Run all cells from top to bottom. This compares models, tunes the selected candidate and evaluates the primary 18-feature baseline.
+3. Execute the model-export cell and confirm that `models/catboost_churn.cbm` and `models/catboost_churn_metadata.json` are saved.
+
+### Run validation and experiments (routine follow-up)
+
+1. Open `notebooks/05_model_validation_and_experiments.ipynb`.
+2. Run all cells from top to bottom. It loads the saved baseline and verifies that the reconstructed test labels and model probabilities match the Notebook 04 manifest.
+3. It does **not** retrain or retune the baseline. It fits only the three additional feature-set experiments that require training.
+4. It appends diagnostic results to the existing model manifest for Streamlit. If Notebook 04 is rerun later, run Notebook 05 again to regenerate those diagnostics.
+5. Restart or refresh Streamlit. The app reads the saved model and manifest; it does not train a model when opened.
+
+**Routine:** when the baseline has not changed, run Notebook 05 and then open Streamlit. Run Notebook 04 only when rebuilding or deliberately changing the baseline model.
 
 The model artifact and metadata may be large and are generated locally. If they are not tracked in Git, each user must run the notebook before opening the predictive dashboard.
 
@@ -123,4 +132,4 @@ The notebooks describe the source as the PwC telecom churn customer dataset with
 
 ## Project status
 
-The repository contains the analysis workflow and saved-model integration. The new Section 16 sensitivity and diagnostic code must be executed locally against the project DuckDB database to generate fresh experiment results and update the model manifest. Until that run is completed and reviewed, no numeric ticket-feature experiment or calibration result is claimed in this README.
+The repository contains separate baseline-training and validation/experimentation workflows. Notebook 05 must be executed locally against the project DuckDB database to generate fresh diagnostic and feature-sensitivity results and update the model manifest. Ticket-feature results remain retrospective sensitivity comparisons until feature timing is verified.
