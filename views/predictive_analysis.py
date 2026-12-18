@@ -291,7 +291,7 @@ def render_predictive_analysis():
         sensitivity = pd.DataFrame(bundle["metadata"].get("feature_sensitivity_experiments", []))
         if sensitivity.empty:
             st.info(
-                "Run Section 16 in Notebook 04 and its final manifest update cell to populate "
+                "Run Notebook 05 (Model Validation & Experiments) and its final manifest update cell to populate "
                 "the ticket-count and TotalCharges sensitivity experiments."
             )
         else:
@@ -345,7 +345,7 @@ def render_predictive_analysis():
             st.metric("Brier score", f"{calibration['brier_score']:.4f}")
             st.caption("Single-split diagnostic; lower Brier score is better. Future-period validation is still required.")
         else:
-            st.info("Calibration diagnostics are not yet present. Run Section 16 in Notebook 04.")
+            st.info("Calibration diagnostics are not yet present. Run Notebook 05 (Model Validation & Experiments).")
 
         st.markdown("### Error analysis")
         errors = bundle["metadata"].get("error_analysis", {})
