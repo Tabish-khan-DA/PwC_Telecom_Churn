@@ -182,9 +182,41 @@ st.markdown(
     .profile-footer {
         border-top: 1px solid var(--secondary-background-color);
         margin-top: 30px;
-        padding-top: 17px;
+        padding: 18px 8px 8px 8px;
         color: var(--text-color);
         font-size: 11px;
+    }
+
+    .profile-name {
+        color: var(--text-color);
+        font-size: 16px;
+        font-weight: 800;
+        letter-spacing: -0.3px;
+        margin-bottom: 5px;
+    }
+
+    .profile-role {
+        color: var(--text-color);
+        font-size: 11px;
+        line-height: 1.6;
+        margin-bottom: 13px;
+    }
+
+    .profile-links {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+    }
+
+    .profile-links a {
+        color: #E87536;
+        font-size: 12px;
+        font-weight: 650;
+        text-decoration: none;
+    }
+
+    .profile-links a:hover {
+        text-decoration: underline;
     }
 
     div[data-testid="stSelectbox"] > div > div {
