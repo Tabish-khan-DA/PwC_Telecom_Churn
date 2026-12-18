@@ -11,7 +11,7 @@ from sklearn.metrics import (
     recall_score, roc_curve,
 )
 
-from src.paths import CATBOOST_METADATA_FILE, CATBOOST_MODEL_FILE
+from src.paths import MODELS_DIR
 from components.charts import section_heading
 from components.kpi_cards import kpi_card
 
@@ -22,28 +22,30 @@ CATEGORICAL_FEATURES = [
     "DeviceProtection", "TechSupport", "StreamingTV", "StreamingMovies",
     "Contract", "PaperlessBilling", "PaymentMethod",
 ]
-FEATURES = NUMERIC_FEATURES + CATEGORICAL_FEATURES
+FEATURES = NUMERIC_FEATURES + CATEGORICAL_FEATURES + ["numTechTickets"]
+PROMOTED_MODEL_FILE = MODELS_DIR / "catboost_churn_promoted.cbm"
+PROMOTED_METADATA_FILE = MODELS_DIR / "catboost_churn_promoted_metadata.json"
 TARGET = "Churn"
 DEFAULT_THRESHOLD = 0.50  # Fallback only; the exported manifest is authoritative.
 
 
 @st.cache_resource(show_spinner=False)
 def _load_model_bundle(model_mtime_ns=None, metadata_mtime_ns=None):
-    """Load the notebook-trained CatBoost artifact and its evaluation manifest."""
-    if not CATBOOST_MODEL_FILE.exists() or not CATBOOST_METADATA_FILE.exists():
+    """Load the promoted 19-feature CatBoost artifact and its evaluation manifest."""
+    if not PROMOTED_MODEL_FILE.exists() or not PROMOTED_METADATA_FILE.exists():
         raise FileNotFoundError(
-            "The trained CatBoost artifacts are missing. Run Notebook 04 from "
-            "top to bottom and execute its final model-export cell. Expected files: "
-            f"{CATBOOST_MODEL_FILE} and {CATBOOST_METADATA_FILE}"
+            "The promoted CatBoost artifacts are missing. Run the promotion cell at "
+            "the end of Notebook 05. Expected files: "
+            f"{PROMOTED_MODEL_FILE} and {PROMOTED_METADATA_FILE}"
         )
 
-    metadata = json.loads(CATBOOST_METADATA_FILE.read_text(encoding="utf-8"))
+    metadata = json.loads(PROMOTED_METADATA_FILE.read_text(encoding="utf-8"))
     if metadata.get("artifact_format") != "CatBoost native CBM":
         raise ValueError("The model metadata does not describe a native CatBoost CBM artifact.")
     if metadata.get("features") != FEATURES:
         raise ValueError(
-            "The saved model feature schema does not match the Streamlit inference schema. "
-            "Re-export the model from the current Notebook 04."
+            "The promoted model feature schema does not match the Streamlit inference schema. "
+            "Check the promotion artifacts created by Notebook 05."
         )
     if metadata.get("categorical_features") != CATEGORICAL_FEATURES:
         raise ValueError("The saved categorical feature schema does not match this app.")
@@ -54,7 +56,7 @@ def _load_model_bundle(model_mtime_ns=None, metadata_mtime_ns=None):
         raise ValueError("The saved held-out test labels and probabilities are missing or inconsistent.")
 
     model = CatBoostClassifier()
-    model.load_model(str(CATBOOST_MODEL_FILE))
+    model.load_model(str(PROMOTED_MODEL_FILE))
 
     metric_source = metadata.get("test_metrics", {})
     metrics = {
@@ -89,10 +91,10 @@ def _load_model_bundle(model_mtime_ns=None, metadata_mtime_ns=None):
         raise ValueError(f"The saved cross-validation results are incomplete: {missing_cv}")
     cv_results = cv_source[["Model", *cv_columns]].rename(columns=cv_columns)
 
-    importance = pd.DataFrame(metadata.get("permutation_importance", []))
-    required_importance = {"Feature", "Importance mean", "Importance std"}
-    if not required_importance.issubset(importance.columns):
-        raise ValueError("The saved permutation-importance results are incomplete.")
+    importance = pd.DataFrame({
+        "Feature": FEATURES,
+        "Importance": model.get_feature_importance(),
+    }).sort_values("Importance", ascending=False)
 
     return {
         "model": model,
@@ -102,7 +104,7 @@ def _load_model_bundle(model_mtime_ns=None, metadata_mtime_ns=None):
         "probabilities": probabilities,
         "matrix": confusion_matrix(actual, probabilities >= float(metadata.get("default_threshold", DEFAULT_THRESHOLD)), labels=[0, 1]),
         "default_threshold": float(metadata.get("default_threshold", DEFAULT_THRESHOLD)),
-        "importance": importance.sort_values("Importance mean", ascending=False),
+        "importance": importance,
         "cv_results": cv_results,
         "training_rows": int(metadata["training_rows"]),
         "test_rows": int(metadata["test_rows"]),
@@ -130,11 +132,11 @@ def _show_kpis(cards):
 def render_predictive_analysis():
     section_heading(
         "Customer Churn Prediction",
-        "The saved CatBoost model exported by Notebook 04, with its held-out evaluation and feature-importance results loaded from the model manifest.",
+        "The promoted CatBoost model uses 19 predictors, including the number of technical support tickets recorded before churn.",
     )
     try:
-        model_mtime = CATBOOST_MODEL_FILE.stat().st_mtime_ns if CATBOOST_MODEL_FILE.exists() else None
-        metadata_mtime = CATBOOST_METADATA_FILE.stat().st_mtime_ns if CATBOOST_METADATA_FILE.exists() else None
+        model_mtime = PROMOTED_MODEL_FILE.stat().st_mtime_ns if PROMOTED_MODEL_FILE.exists() else None
+        metadata_mtime = PROMOTED_METADATA_FILE.stat().st_mtime_ns if PROMOTED_METADATA_FILE.exists() else None
         with st.spinner("Loading the saved CatBoost model and validation results..."):
             bundle = _load_model_bundle(model_mtime, metadata_mtime)
     except ImportError:
@@ -142,7 +144,7 @@ def render_predictive_analysis():
         return
     except Exception as error:
         st.error(f"Predictive analysis could not be loaded: {error}")
-        st.info("Run Notebook 04 through its final export cell, then rerun this page. The app does not train models.")
+        st.info("Run the model-promotion cell at the end of Notebook 05, then rerun this page. The app does not train models.")
         return
 
     model = bundle["model"]
@@ -186,7 +188,7 @@ def render_predictive_analysis():
             }),
             hide_index=True, width="stretch",
         )
-        st.caption("Saved Notebook 04 results: five-fold stratified cross-validation on the training partition.")
+        st.caption("The table above records the original model-selection cross-validation results. The promoted model was selected by the controlled feature experiment; its test metrics are shown above.")
         tn, fp, fn, tp = bundle["matrix"].ravel()
         left, right = st.columns(2)
         with left:
@@ -297,8 +299,8 @@ def render_predictive_analysis():
         else:
             st.dataframe(sensitivity, hide_index=True, width="stretch")
             st.warning(
-                "Ticket-count experiments are retrospective sensitivity analyses only. "
-                "Ticket timestamps and pre-outcome availability have not been verified."
+                "The project owner confirmed that ticket counts were recorded before the churn outcome. "
+                "The experiment results are feature-set comparisons, not causal effects."
             )
 
         st.markdown("### Threshold trade-offs")
@@ -366,35 +368,22 @@ def render_predictive_analysis():
     with explain_tab:
         st.markdown("### Which features matter to CatBoost?")
         st.caption(
-            "Permutation importance measures the decrease in test Average Precision when a "
-            "feature is shuffled. It describes model reliance, not causation."
+            "These are CatBoost native feature-importance scores from the promoted model. "
+            "They describe how the fitted model uses features; they do not establish causation."
         )
-        plot_df = importance.sort_values("Importance mean", ascending=True)
+        plot_df = importance.sort_values("Importance", ascending=True)
         fig = go.Figure(go.Bar(
-            x=plot_df["Importance mean"], y=plot_df["Feature"], orientation="h",
-            error_x=dict(type="data", array=plot_df["Importance std"], visible=True),
+            x=plot_df["Importance"], y=plot_df["Feature"], orientation="h",
             marker_color="#6586D8",
-            hovertemplate="%{y}<br>Mean importance: %{x:.4f}<extra></extra>",
+            hovertemplate="%{y}<br>Feature importance: %{x:.2f}<extra></extra>",
         ))
-        fig.add_vline(x=0, line_color="#7C7C8A", line_width=1)
         fig.update_layout(
-            title="Permutation feature importance",
-            xaxis_title="Decrease in Average Precision after shuffling",
+            title="CatBoost feature importance",
+            xaxis_title="Feature importance score",
             yaxis_title=None, height=650,
         )
         _plot(fig, 650)
-        st.dataframe(
-            importance.style.format({
-                "Importance mean": "{:.4f}", "Importance std": "{:.4f}",
-            }),
-            hide_index=True, width="stretch",
-        )
-        st.markdown(
-            "**Main finding:** tenure (0.1705 AP decrease) and Contract (0.0866) are the two "
-            "strongest features by permutation importance, followed by TechSupport (0.0256), "
-            "MonthlyCharges (0.0211) and OnlineSecurity (0.0170). These values measure model "
-            "reliance on the held-out test set; they do not show direction or causation."
-        )
+        st.dataframe(importance, hide_index=True, width="stretch")
 
     with predict_tab:
         st.markdown("### Explore a customer profile")
@@ -421,6 +410,11 @@ def render_predictive_analysis():
                     "Monthly charges", min_value=0.0, max_value=200.0,
                     value=80.0, step=1.0,
                 )
+                num_tech_tickets = st.number_input(
+                    "Technical support tickets", min_value=0, max_value=1000,
+                    value=0, step=1,
+                    help="Number of technical support tickets recorded before the churn outcome.",
+                )
                 for column in CATEGORICAL_FEATURES[:8]:
                     options = options_by_feature[column]
                     default = defaults[column] if defaults[column] in options else options[0]
@@ -437,7 +431,8 @@ def render_predictive_analysis():
             submitted = st.form_submit_button("Estimate churn probability", type="primary")
         if submitted:
             customer = pd.DataFrame([{
-                "tenure": tenure, "MonthlyCharges": monthly_charges, **profile,
+                "tenure": tenure, "MonthlyCharges": monthly_charges,
+                **profile, "numTechTickets": num_tech_tickets,
             }], columns=FEATURES)
             probability = float(model.predict_proba(customer)[0, 1])
             col1, col2 = st.columns(2)
@@ -469,18 +464,18 @@ def render_predictive_analysis():
         st.dataframe(config, hide_index=True, width="stretch")
         st.markdown("### Feature design and safeguards")
         st.markdown(
-            "- **Numerical inputs:** tenure and MonthlyCharges.\n"
+            "- **Numerical inputs:** tenure, MonthlyCharges and numTechTickets.\n"
             "- **Categorical inputs:** demographics, phone/internet services, add-ons, contract, billing and payment method.\n"
-            "- **Excluded:** customerID (identifier), TotalCharges (cumulative and overlapping with tenure/MonthlyCharges), and support-ticket counts (timing not verified).\n"
+            "- **Excluded:** customerID (identifier), TotalCharges (cumulative and overlapping with tenure/MonthlyCharges), and numAdminTickets (not selected in the experiment).\n"
             "- **Missing categories:** represented as [Missing]; CatBoost receives categorical columns directly.\n"
             "- **Evaluation:** the stratified test partition is held out from model comparison and hyperparameter tuning.\n"
             f"- **Threshold:** {bundle['default_threshold']:.2f} is the notebook's evaluation threshold, not a business-optimised threshold."
         )
         st.markdown("### Interpretation and limitations")
         st.warning(
-            "The dataset is a customer-level snapshot and does not establish when every predictor "
-            "was measured relative to churn. The model classifies recorded churn status; it has not "
-            "yet been validated as a future early-warning system using time-based data."
+            "The project owner confirmed that technical-ticket counts were recorded before churn. "
+            "The model classifies the recorded churn outcome; future-period, time-based validation "
+            "is still needed before treating it as a prospective early-warning system."
         )
         st.caption(
             "Feature importance and predicted probabilities describe patterns learned by this model. "
