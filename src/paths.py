@@ -19,6 +19,9 @@ PROCESSED_DATA_DIR = DATA_DIR / "processed"
 DESCRIPTIVE_ANALYSIS_DIR = PROCESSED_DATA_DIR / "descriptive_analysis"
 
 NOTEBOOKS_DIR = PROJECT_ROOT / "notebooks"
+MODELS_DIR = PROJECT_ROOT / "models"
+CATBOOST_MODEL_FILE = MODELS_DIR / "catboost_churn.cbm"
+CATBOOST_METADATA_FILE = MODELS_DIR / "catboost_churn_metadata.json"
 
 REPORTS_DIR = PROJECT_ROOT / "reports"
 FIGURES_DIR = REPORTS_DIR / "figures"
