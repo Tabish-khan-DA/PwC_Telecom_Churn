@@ -1,18 +1,17 @@
+import json
+
 import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
 from catboost import CatBoostClassifier
-from sklearn.inspection import permutation_importance
 from sklearn.metrics import (
-    accuracy_score, average_precision_score, balanced_accuracy_score,
     confusion_matrix, f1_score, precision_recall_curve, precision_score,
-    recall_score, roc_auc_score, roc_curve,
+    recall_score, roc_curve,
 )
-from sklearn.model_selection import train_test_split
 
-from queries.statistical_analysis import get_statistical_records
+from src.paths import CATBOOST_METADATA_FILE, CATBOOST_MODEL_FILE
 from components.charts import section_heading
 from components.kpi_cards import kpi_card
 
@@ -25,84 +24,81 @@ CATEGORICAL_FEATURES = [
 ]
 FEATURES = NUMERIC_FEATURES + CATEGORICAL_FEATURES
 TARGET = "Churn"
-SEED = 42
-TEST_SIZE = 0.25
 DEFAULT_THRESHOLD = 0.50
-
-# Best configuration selected by Notebook 04 RandomizedSearchCV.
-CATBOOST_PARAMS = {
-    "iterations": 450, "depth": 4, "learning_rate": 0.05,
-    "l2_leaf_reg": 7, "loss_function": "Logloss", "eval_metric": "AUC",
-    "random_seed": SEED, "verbose": False,
-    "allow_writing_files": False, "thread_count": 4,
-}
-
-# Recorded five-fold CV means from Notebook 04, using training data only.
-CV_RESULTS = pd.DataFrame([
-    ["CatBoost", 0.8031, 0.7093, 0.6713, 0.5092, 0.5784, 0.8468, 0.6739],
-    ["XGBoost", 0.7993, 0.7094, 0.6539, 0.5178, 0.5778, 0.8431, 0.6682],
-    ["Logistic Regression", 0.8040, 0.7197, 0.6608, 0.5399, 0.5936, 0.8428, 0.6592],
-    ["Dummy baseline", 0.7346, 0.5000, 0.0000, 0.0000, 0.0000, 0.5000, 0.2654],
-], columns=[
-    "Model", "Accuracy", "Balanced accuracy", "Precision",
-    "Recall", "F1", "ROC-AUC", "Average precision",
-])
-
-
-@st.cache_data(show_spinner=False)
-def _load_model_data():
-    data = get_statistical_records().copy()
-    data = data[data[TARGET].isin(["Yes", "No"])].copy()
-    for column in data.select_dtypes(include=["object", "string"]).columns:
-        data[column] = data[column].map(
-            lambda value: value.strip() if isinstance(value, str) else value
-        )
-    for column in NUMERIC_FEATURES:
-        data[column] = pd.to_numeric(data[column], errors="coerce")
-    for column in CATEGORICAL_FEATURES:
-        data[column] = (
-            data[column].astype("string").str.strip()
-            .replace("", pd.NA).fillna("[Missing]").astype(str)
-        )
-    data[TARGET] = data[TARGET].map({"No": 0, "Yes": 1}).astype(int)
-    return data[FEATURES + [TARGET]]
 
 
 @st.cache_resource(show_spinner=False)
-def _fit_model_bundle(data):
-    X = data[FEATURES].copy()
-    y = data[TARGET].astype(int)
-    X_train, X_test, y_train, y_test = train_test_split(
-        X, y, test_size=TEST_SIZE, random_state=SEED, stratify=y
-    )
-    model = CatBoostClassifier(**CATBOOST_PARAMS)
-    model.fit(X_train, y_train, cat_features=CATEGORICAL_FEATURES)
-    probabilities = model.predict_proba(X_test)[:, 1]
-    predictions = (probabilities >= DEFAULT_THRESHOLD).astype(int)
+def _load_model_bundle():
+    """Load the notebook-trained CatBoost artifact and its evaluation manifest."""
+    if not CATBOOST_MODEL_FILE.exists() or not CATBOOST_METADATA_FILE.exists():
+        raise FileNotFoundError(
+            "The trained CatBoost artifacts are missing. Run Notebook 04 from "
+            "top to bottom and execute its final model-export cell. Expected files: "
+            f"{CATBOOST_MODEL_FILE} and {CATBOOST_METADATA_FILE}"
+        )
+
+    metadata = json.loads(CATBOOST_METADATA_FILE.read_text(encoding="utf-8"))
+    if metadata.get("artifact_format") != "CatBoost native CBM":
+        raise ValueError("The model metadata does not describe a native CatBoost CBM artifact.")
+    if metadata.get("features") != FEATURES:
+        raise ValueError(
+            "The saved model feature schema does not match the Streamlit inference schema. "
+            "Re-export the model from the current Notebook 04."
+        )
+    if metadata.get("categorical_features") != CATEGORICAL_FEATURES:
+        raise ValueError("The saved categorical feature schema does not match this app.")
+
+    actual = np.asarray(metadata.get("test_actual", []), dtype=int)
+    probabilities = np.asarray(metadata.get("test_probabilities", []), dtype=float)
+    if len(actual) == 0 or len(actual) != len(probabilities):
+        raise ValueError("The saved held-out test labels and probabilities are missing or inconsistent.")
+
+    model = CatBoostClassifier()
+    model.load_model(str(CATBOOST_MODEL_FILE))
+
+    metric_source = metadata.get("test_metrics", {})
     metrics = {
-        "Accuracy": accuracy_score(y_test, predictions),
-        "Balanced accuracy": balanced_accuracy_score(y_test, predictions),
-        "Precision": precision_score(y_test, predictions, zero_division=0),
-        "Recall": recall_score(y_test, predictions, zero_division=0),
-        "F1-score": f1_score(y_test, predictions, zero_division=0),
-        "ROC-AUC": roc_auc_score(y_test, probabilities),
-        "Average precision": average_precision_score(y_test, probabilities),
+        "Accuracy": float(metric_source["Accuracy"]),
+        "Balanced accuracy": float(metric_source["Balanced accuracy"]),
+        "Precision": float(metric_source["Precision"]),
+        "Recall": float(metric_source["Recall"]),
+        "F1-score": float(metric_source["F1-score"]),
+        "ROC-AUC": float(metric_source["ROC-AUC"]),
+        "Average precision": float(metric_source["Average Precision"]),
     }
-    matrix = confusion_matrix(y_test, predictions, labels=[0, 1])
-    perm = permutation_importance(
-        model, X_test, y_test, scoring="average_precision",
-        n_repeats=10, random_state=SEED, n_jobs=1,
-    )
-    importance = pd.DataFrame({
-        "Feature": FEATURES,
-        "Importance mean": perm.importances_mean,
-        "Importance std": perm.importances_std,
-    }).sort_values("Importance mean", ascending=False)
+
+    cv_source = pd.DataFrame(metadata.get("cross_validation_results", []))
+    cv_columns = {
+        "accuracy_mean": "Accuracy",
+        "balanced_accuracy_mean": "Balanced accuracy",
+        "precision_mean": "Precision",
+        "recall_mean": "Recall",
+        "f1_mean": "F1",
+        "roc_auc_mean": "ROC-AUC",
+        "average_precision_mean": "Average precision",
+    }
+    missing_cv = [column for column in ["Model", *cv_columns] if column not in cv_source.columns]
+    if missing_cv:
+        raise ValueError(f"The saved cross-validation results are incomplete: {missing_cv}")
+    cv_results = cv_source[["Model", *cv_columns]].rename(columns=cv_columns)
+
+    importance = pd.DataFrame(metadata.get("permutation_importance", []))
+    required_importance = {"Feature", "Importance mean", "Importance std"}
+    if not required_importance.issubset(importance.columns):
+        raise ValueError("The saved permutation-importance results are incomplete.")
+
     return {
-        "model": model, "X_train": X_train, "X_test": X_test,
-        "y_train": y_train, "y_test": y_test,
-        "probabilities": probabilities, "metrics": metrics,
-        "matrix": matrix, "importance": importance,
+        "model": model,
+        "metadata": metadata,
+        "metrics": metrics,
+        "y_test": actual,
+        "probabilities": probabilities,
+        "matrix": confusion_matrix(actual, probabilities >= DEFAULT_THRESHOLD, labels=[0, 1]),
+        "importance": importance.sort_values("Importance mean", ascending=False),
+        "cv_results": cv_results,
+        "training_rows": int(metadata["training_rows"]),
+        "test_rows": int(metadata["test_rows"]),
+        "category_options": metadata["category_options"],
     }
 
 
@@ -129,12 +125,8 @@ def render_predictive_analysis():
         "The tuned CatBoost classifier from Notebook 04, evaluated with the same stratified hold-out design and feature set.",
     )
     try:
-        data = _load_model_data()
-        if data.empty or data[TARGET].nunique() != 2:
-            st.error("The customer table does not contain both churn outcomes. Prediction cannot proceed.")
-            return
-        with st.spinner("Fitting tuned CatBoost and calculating test-set explanations..."):
-            bundle = _fit_model_bundle(data)
+        with st.spinner("Loading the saved CatBoost model and validation results..."):
+            bundle = _load_model_bundle()
     except ImportError:
         st.error("CatBoost is required for this page. Install it in the project environment with: pip install catboost")
         return
@@ -144,14 +136,13 @@ def render_predictive_analysis():
         return
 
     model = bundle["model"]
-    X_test = bundle["X_test"]
     y_test = bundle["y_test"]
     probabilities = bundle["probabilities"]
     metrics = bundle["metrics"]
     importance = bundle["importance"]
     st.caption(
-        f"Final model: CatBoost · Training customers: {len(bundle['X_train']):,} · "
-        f"Held-out test customers: {len(X_test):,} · Default threshold: 0.50"
+        f"Final model: CatBoost · Training customers: {bundle['training_rows']:,} · "
+        f"Held-out test customers: {bundle['test_rows']:,} · Default threshold: {DEFAULT_THRESHOLD:.2f}"
     )
 
     overview_tab, performance_tab, explain_tab, predict_tab, methods_tab = st.tabs([
@@ -175,14 +166,14 @@ def render_predictive_analysis():
             "differences do not establish statistical superiority."
         )
         st.dataframe(
-            CV_RESULTS.style.format({
+            bundle["cv_results"].style.format({
                 "Accuracy": "{:.1%}", "Balanced accuracy": "{:.1%}",
                 "Precision": "{:.1%}", "Recall": "{:.1%}", "F1": "{:.1%}",
                 "ROC-AUC": "{:.3f}", "Average precision": "{:.3f}",
             }),
             hide_index=True, width="stretch",
         )
-        st.caption("Notebook 04 results: five-fold stratified cross-validation on the training partition.")
+        st.caption("Saved Notebook 04 results: five-fold stratified cross-validation on the training partition.")
         tn, fp, fn, tp = bundle["matrix"].ravel()
         left, right = st.columns(2)
         with left:
@@ -192,6 +183,7 @@ def render_predictive_analysis():
             st.metric("Customers flagged for churn", f"{tp + fp:,}")
             st.metric("Flagged customers who churned", f"{metrics['Precision']:.1%}")
         st.info(
+            "These metrics are loaded from the held-out test evaluation saved by Notebook 04. " 
             "The source is a customer-level snapshot. It classifies the recorded churn outcome; "
             "the data does not establish that every predictor was measured before churn. This is "
             "not yet a validated early-warning forecast."
@@ -327,10 +319,7 @@ def render_predictive_analysis():
             "Contract": "Month-to-month", "PaperlessBilling": "Yes",
             "PaymentMethod": "Electronic check",
         }
-        options_by_feature = {
-            column: sorted(data[column].dropna().astype(str).unique().tolist())
-            for column in CATEGORICAL_FEATURES
-        }
+        options_by_feature = bundle["category_options"]
         with st.form("churn_customer_profile"):
             left, right = st.columns(2)
             profile = {}
@@ -372,17 +361,18 @@ def render_predictive_analysis():
 
     with methods_tab:
         st.markdown("### Model configuration")
+        best_params = bundle["metadata"]["best_parameters"]
         config = pd.DataFrame([
             ["Selected model", "CatBoost Classifier"],
-            ["Iterations", CATBOOST_PARAMS["iterations"]],
-            ["Tree depth", CATBOOST_PARAMS["depth"]],
-            ["Learning rate", CATBOOST_PARAMS["learning_rate"]],
-            ["L2 leaf regularisation", CATBOOST_PARAMS["l2_leaf_reg"]],
+            ["Iterations", best_params.get("classifier__iterations", "—")],
+            ["Tree depth", best_params.get("classifier__depth", "—")],
+            ["Learning rate", best_params.get("classifier__learning_rate", "—")],
+            ["L2 leaf regularisation", best_params.get("classifier__l2_leaf_reg", "—")],
             ["Target mapping", "Churn: No = 0, Yes = 1"],
-            ["Train/test split", "75% / 25%, stratified"],
-            ["Random seed", SEED],
+            ["Train/test split", f"75% / 25%, stratified ({bundle['training_rows']:,} / {bundle['test_rows']:,})"],
+            ["Random seed", bundle["metadata"]["seed"]],
             ["Cross-validation", "5-fold stratified on training data"],
-            ["Tuning objective", "RandomizedSearchCV; Average Precision"],
+            ["Tuning objective", f"RandomizedSearchCV; Average Precision (best CV AP: {bundle['metadata']['best_cv_average_precision']:.3f})"],
         ], columns=["Setting", "Value"])
         st.dataframe(config, hide_index=True, width="stretch")
         st.markdown("### Feature design and safeguards")
