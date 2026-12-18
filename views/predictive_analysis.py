@@ -24,7 +24,7 @@ CATEGORICAL_FEATURES = [
 ]
 FEATURES = NUMERIC_FEATURES + CATEGORICAL_FEATURES
 TARGET = "Churn"
-DEFAULT_THRESHOLD = 0.50
+DEFAULT_THRESHOLD = 0.50  # Fallback only; the exported manifest is authoritative.
 
 
 @st.cache_resource(show_spinner=False)
@@ -76,6 +76,13 @@ def _load_model_bundle(model_mtime_ns=None, metadata_mtime_ns=None):
         "f1_mean": "F1",
         "roc_auc_mean": "ROC-AUC",
         "average_precision_mean": "Average precision",
+        "accuracy_std": "Accuracy SD",
+        "balanced_accuracy_std": "Balanced accuracy SD",
+        "precision_std": "Precision SD",
+        "recall_std": "Recall SD",
+        "f1_std": "F1 SD",
+        "roc_auc_std": "ROC-AUC SD",
+        "average_precision_std": "Average precision SD",
     }
     missing_cv = [column for column in ["Model", *cv_columns] if column not in cv_source.columns]
     if missing_cv:
@@ -93,7 +100,8 @@ def _load_model_bundle(model_mtime_ns=None, metadata_mtime_ns=None):
         "metrics": metrics,
         "y_test": actual,
         "probabilities": probabilities,
-        "matrix": confusion_matrix(actual, probabilities >= DEFAULT_THRESHOLD, labels=[0, 1]),
+        "matrix": confusion_matrix(actual, probabilities >= float(metadata.get("default_threshold", DEFAULT_THRESHOLD)), labels=[0, 1]),
+        "default_threshold": float(metadata.get("default_threshold", DEFAULT_THRESHOLD)),
         "importance": importance.sort_values("Importance mean", ascending=False),
         "cv_results": cv_results,
         "training_rows": int(metadata["training_rows"]),
@@ -144,7 +152,7 @@ def render_predictive_analysis():
     importance = bundle["importance"]
     st.caption(
         f"Final model: CatBoost · Training customers: {bundle['training_rows']:,} · "
-        f"Held-out test customers: {bundle['test_rows']:,} · Default threshold: {DEFAULT_THRESHOLD:.2f}"
+        f"Held-out test customers: {bundle['test_rows']:,} · Default threshold: {bundle['default_threshold']:.2f}"
     )
 
     overview_tab, performance_tab, explain_tab, predict_tab, methods_tab = st.tabs([
@@ -172,6 +180,9 @@ def render_predictive_analysis():
                 "Accuracy": "{:.1%}", "Balanced accuracy": "{:.1%}",
                 "Precision": "{:.1%}", "Recall": "{:.1%}", "F1": "{:.1%}",
                 "ROC-AUC": "{:.3f}", "Average precision": "{:.3f}",
+                "Accuracy SD": "{:.1%}", "Balanced accuracy SD": "{:.1%}",
+                "Precision SD": "{:.1%}", "Recall SD": "{:.1%}", "F1 SD": "{:.1%}",
+                "ROC-AUC SD": "{:.3f}", "Average precision SD": "{:.3f}",
             }),
             hide_index=True, width="stretch",
         )
@@ -241,7 +252,7 @@ def render_predictive_analysis():
 
         st.markdown("### Decision threshold and confusion matrix")
         threshold = st.slider(
-            "Churn alert threshold", 0.10, 0.90, DEFAULT_THRESHOLD, 0.05,
+            "Churn alert threshold", 0.10, 0.90, bundle["default_threshold"], 0.05,
             help="A customer is flagged when predicted churn probability is at least this value.",
             key="predictive_alert_threshold",
         )
@@ -301,9 +312,10 @@ def render_predictive_analysis():
             hide_index=True, width="stretch",
         )
         st.markdown(
-            "**Main finding:** tenure and Contract are the two leading predictors. TechSupport, "
-            "MonthlyCharges and OnlineSecurity provide additional predictive information. "
-            "Importance does not tell us whether a feature increases or decreases churn probability."
+            "**Main finding:** tenure (0.1705 AP decrease) and Contract (0.0866) are the two "
+            "strongest features by permutation importance, followed by TechSupport (0.0256), "
+            "MonthlyCharges (0.0211) and OnlineSecurity (0.0170). These values measure model "
+            "reliance on the held-out test set; they do not show direction or causation."
         )
 
     with predict_tab:
@@ -355,8 +367,8 @@ def render_predictive_analysis():
                 st.metric("Estimated churn probability", f"{probability:.1%}")
             with col2:
                 st.metric(
-                    "Predicted class at 0.50",
-                    "Churn" if probability >= DEFAULT_THRESHOLD else "Retained",
+                    f"Predicted class at {bundle['default_threshold']:.2f}",
+                    "Churn" if probability >= bundle["default_threshold"] else "Retained",
                 )
             st.progress(probability)
             st.caption("A model-estimated probability is not a guarantee or a causal explanation.")
@@ -384,7 +396,7 @@ def render_predictive_analysis():
             "- **Excluded:** customerID (identifier), TotalCharges (cumulative and overlapping with tenure/MonthlyCharges), and support-ticket counts (timing not verified).\n"
             "- **Missing categories:** represented as [Missing]; CatBoost receives categorical columns directly.\n"
             "- **Evaluation:** the stratified test partition is held out from model comparison and hyperparameter tuning.\n"
-            "- **Threshold:** 0.50 is the notebook's initial evaluation threshold, not a business-optimised threshold."
+            f"- **Threshold:** {bundle['default_threshold']:.2f} is the notebook's evaluation threshold, not a business-optimised threshold."
         )
         st.markdown("### Interpretation and limitations")
         st.warning(
