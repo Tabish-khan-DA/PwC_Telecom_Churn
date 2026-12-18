@@ -155,9 +155,9 @@ def render_predictive_analysis():
         f"Held-out test customers: {bundle['test_rows']:,} · Default threshold: {bundle['default_threshold']:.2f}"
     )
 
-    overview_tab, performance_tab, explain_tab, predict_tab, methods_tab = st.tabs([
-        "Overview", "Model performance", "Feature importance",
-        "Try a prediction", "Methodology",
+    overview_tab, performance_tab, diagnostics_tab, explain_tab, predict_tab, methods_tab = st.tabs([
+        "Overview", "Model performance", "Validation diagnostics",
+        "Feature importance", "Try a prediction", "Methodology",
     ])
 
     with overview_tab:
@@ -284,6 +284,84 @@ def render_predictive_analysis():
             f"**False negatives:** {fn:,} · **True positives:** {tp:,}"
         )
         st.caption("The slider changes class predictions, not predicted probabilities or ROC/PR curves.")
+
+
+    with diagnostics_tab:
+        st.markdown("### Feature-set sensitivity experiments")
+        sensitivity = pd.DataFrame(bundle["metadata"].get("feature_sensitivity_experiments", []))
+        if sensitivity.empty:
+            st.info(
+                "Run Section 16 in Notebook 04 and its final manifest update cell to populate "
+                "the ticket-count and TotalCharges sensitivity experiments."
+            )
+        else:
+            st.dataframe(sensitivity, hide_index=True, width="stretch")
+            st.warning(
+                "Ticket-count experiments are retrospective sensitivity analyses only. "
+                "Ticket timestamps and pre-outcome availability have not been verified."
+            )
+
+        st.markdown("### Threshold trade-offs")
+        threshold_data = pd.DataFrame(bundle["metadata"].get("threshold_diagnostics", []))
+        if threshold_data.empty:
+            st.info("Threshold diagnostics are not yet present in the exported manifest.")
+        else:
+            st.caption(
+                "These are held-out test-set diagnostics, not a procedure for selecting an "
+                "operational threshold. Choose a threshold using validation data and documented business costs."
+            )
+            st.dataframe(
+                threshold_data.style.format({
+                    "Threshold": "{:.2f}", "Precision": "{:.1%}",
+                    "Recall": "{:.1%}", "F1": "{:.3f}",
+                }),
+                hide_index=True, width="stretch",
+            )
+
+        st.markdown("### Probability calibration")
+        calibration = bundle["metadata"].get("calibration_diagnostics", {})
+        if calibration and calibration.get("mean_predicted_probability"):
+            calibration_df = pd.DataFrame({
+                "Mean predicted probability": calibration["mean_predicted_probability"],
+                "Observed churn fraction": calibration["observed_churn_fraction"],
+            })
+            fig = go.Figure()
+            fig.add_trace(go.Scatter(
+                x=[0, 1], y=[0, 1], mode="lines", name="Perfect calibration",
+                line=dict(dash="dash", color="#888888"),
+            ))
+            fig.add_trace(go.Scatter(
+                x=calibration_df["Mean predicted probability"],
+                y=calibration_df["Observed churn fraction"],
+                mode="lines+markers", name="Held-out test calibration",
+            ))
+            fig.update_layout(
+                title="Calibration curve — held-out test set",
+                xaxis_title="Mean predicted probability",
+                yaxis_title="Observed churn fraction",
+                xaxis=dict(range=[0, 1]), yaxis=dict(range=[0, 1]),
+            )
+            _plot(fig)
+            st.metric("Brier score", f"{calibration['brier_score']:.4f}")
+            st.caption("Single-split diagnostic; lower Brier score is better. Future-period validation is still required.")
+        else:
+            st.info("Calibration diagnostics are not yet present. Run Section 16 in Notebook 04.")
+
+        st.markdown("### Error analysis")
+        errors = bundle["metadata"].get("error_analysis", {})
+        error_counts = pd.DataFrame(errors.get("error_counts", []))
+        if error_counts.empty:
+            st.info("Error-analysis summaries are not yet present in the exported manifest.")
+        else:
+            st.dataframe(error_counts, hide_index=True, width="stretch")
+            tenure_errors = pd.DataFrame(errors.get("tenure_bands", []))
+            if not tenure_errors.empty:
+                st.markdown("**Errors by tenure band**")
+                st.dataframe(tenure_errors, hide_index=True, width="stretch")
+            contract_errors = pd.DataFrame(errors.get("contract_groups", []))
+            if not contract_errors.empty:
+                st.markdown("**Errors by contract**")
+                st.dataframe(contract_errors, hide_index=True, width="stretch")
 
     with explain_tab:
         st.markdown("### Which features matter to CatBoost?")
