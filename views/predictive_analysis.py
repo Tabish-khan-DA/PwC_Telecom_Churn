@@ -461,6 +461,10 @@ def render_predictive_analysis():
             ["Cross-validation", "5-fold stratified on training data"],
             ["Tuning objective", f"RandomizedSearchCV; Average Precision (best CV AP: {bundle['metadata']['best_cv_average_precision']:.3f})"],
         ], columns=["Setting", "Value"])
+        # The Value column intentionally mixes numeric model parameters and text
+        # descriptions. Convert it to a consistent string dtype before Arrow
+        # serialization in Streamlit.
+        config["Value"] = config["Value"].astype("string")
         st.dataframe(config, hide_index=True, width="stretch")
         st.markdown("### Feature design and safeguards")
         st.markdown(
