@@ -261,7 +261,27 @@ page = render_sidebar()
 
 brand_col, _ = st.columns([1, 11])
 with brand_col:
-    st.image("assets/pwc_logo.svg", width=92)
+    st.markdown(
+        """
+        <svg width="92" viewBox="0 0 320 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="PwC logo">
+            <g stroke="#9B9B9B" stroke-width="2">
+                <path fill="#FF9D1B" d="M105 4H238V35H105Z"/>
+                <path fill="#FF7A00" d="M105 35H238V78H105Z"/>
+                <path fill="#FF5A00" d="M105 78H238V145H105Z"/>
+                <path fill="#FFC000" d="M238 78H307V145H238Z"/>
+                <path fill="#E0301E" d="M105 145H238V205H105Z"/>
+                <path fill="#C80000" d="M5 205H105V245H5Z"/>
+                <path fill="#E0301E" d="M105 145H174V205H105Z"/>
+                <path fill="#F44300" d="M174 145H238V205H174Z"/>
+                <path fill="#FF4B00" d="M238 145H307V205H238Z"/>
+                <path fill="#F06AA8" d="M307 145H319V205H307Z"/>
+                <path fill="#FFB477" d="M238 35H270V78H238Z"/>
+                <path fill="#FF8A00" d="M238 78H270V145H238Z"/>
+            </g>
+        </svg>
+        """,
+        unsafe_allow_html=True,
+    )
 
 
 # ---------------------------------------------------------
