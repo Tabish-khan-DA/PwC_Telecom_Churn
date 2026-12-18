@@ -1,21 +1,8 @@
-
 import streamlit as st
 
 
 def render_sidebar():
-
     with st.sidebar:
-
-        st.markdown(
-            """
-            <div class="brand">
-                <div class="brand-title">◈ PwC Telecom</div>
-                <div class="brand-subtitle">Customer Analytics</div>
-            </div>
-            """,
-            unsafe_allow_html=True,
-        )
-
         page = st.radio(
             "NAVIGATION",
             [
@@ -34,11 +21,12 @@ def render_sidebar():
         st.markdown(
             """
             <div class="profile-footer">
-                <strong style="color:var(--text-color);">
-                    Data Analyst
-                </strong>
-                <br>
-                Customer Analytics Project
+                <div class="profile-name">Tabish Khan</div>
+                <div class="profile-role">Business Systems Analyst<br>Data Analyst</div>
+                <div class="profile-links">
+                    <a href="https://mtk-2ug.pages.dev/" target="_blank" rel="noopener noreferrer">Visit my website ↗</a>
+                    <a href="https://www.linkedin.com/in/tabish-khan-da/" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
+                </div>
             </div>
             """,
             unsafe_allow_html=True,
