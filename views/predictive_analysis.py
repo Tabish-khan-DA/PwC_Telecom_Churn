@@ -28,7 +28,7 @@ DEFAULT_THRESHOLD = 0.50
 
 
 @st.cache_resource(show_spinner=False)
-def _load_model_bundle():
+def _load_model_bundle(model_mtime_ns=None, metadata_mtime_ns=None):
     """Load the notebook-trained CatBoost artifact and its evaluation manifest."""
     if not CATBOOST_MODEL_FILE.exists() or not CATBOOST_METADATA_FILE.exists():
         raise FileNotFoundError(
@@ -122,17 +122,19 @@ def _show_kpis(cards):
 def render_predictive_analysis():
     section_heading(
         "Customer Churn Prediction",
-        "The tuned CatBoost classifier from Notebook 04, evaluated with the same stratified hold-out design and feature set.",
+        "The saved CatBoost model exported by Notebook 04, with its held-out evaluation and feature-importance results loaded from the model manifest.",
     )
     try:
+        model_mtime = CATBOOST_MODEL_FILE.stat().st_mtime_ns if CATBOOST_MODEL_FILE.exists() else None
+        metadata_mtime = CATBOOST_METADATA_FILE.stat().st_mtime_ns if CATBOOST_METADATA_FILE.exists() else None
         with st.spinner("Loading the saved CatBoost model and validation results..."):
-            bundle = _load_model_bundle()
+            bundle = _load_model_bundle(model_mtime, metadata_mtime)
     except ImportError:
         st.error("CatBoost is required for this page. Install it in the project environment with: pip install catboost")
         return
     except Exception as error:
         st.error(f"Predictive analysis could not be loaded: {error}")
-        st.info("Check the DuckDB customers table and the Notebook 04 feature columns.")
+        st.info("Run Notebook 04 through its final export cell, then rerun this page. The app does not train models.")
         return
 
     model = bundle["model"]
