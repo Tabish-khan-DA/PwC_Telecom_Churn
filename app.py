@@ -21,7 +21,7 @@ st.set_page_config(
     page_title="PwC | Telecom Customer Analytics",
     page_icon="📊",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="collapsed",
 )
 
 
@@ -221,6 +221,15 @@ st.markdown(
 # ---------------------------------------------------------
 
 page = render_sidebar()
+
+
+# ---------------------------------------------------------
+# PROJECT BRANDING
+# ---------------------------------------------------------
+
+brand_col, _ = st.columns([1, 11])
+with brand_col:
+    st.image("assets/pwc_logo.svg", width=92)
 
 
 # ---------------------------------------------------------
